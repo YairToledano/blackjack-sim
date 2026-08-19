@@ -1478,6 +1478,7 @@ const Game = {
       isSplitAces: false,
       fromSplit: false,
       seat: null,             // which table seat this hand belongs to (null for pre-seat-selection code paths)
+      botNumber: null,        // 1-indexed position among bot seats this round (null for the player's own hands)
       result: null
     };
   },
@@ -1664,6 +1665,10 @@ const CARD_FLIGHT_MS = 600;
 const CARD_LANDING_PAUSE_MS = 450;
 function cardDealDelay(){ return prefersReducedMotion() ? 70 : CARD_FLIGHT_MS + CARD_LANDING_PAUSE_MS; }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+// Pause between a bot's decision being determined (the EV computation) and
+// it visibly executing (the Hit/Stand/etc. button-press equivalent), so a
+// bot's turn reads as a followable beat rather than instantly resolving.
+function botDecisionPauseMs(){ return prefersReducedMotion() ? 70 : 500; }
 
 /* ---------------------------------------------------------------------------
    SOUND — a short "card snap/slide" landing sound, synthesized entirely
@@ -1852,13 +1857,20 @@ const Render = {
       if (Game.hands.length > 1){
         const tag = document.createElement('div');
         tag.className = 'hand-tag';
-        // "Seat N" when more than one table seat is in play this round (so
-        // it's clear whose hand is whose), otherwise the original "Hand N"
-        // (a single occupied seat that's been split still just says "Hand
-        // N" — unchanged from before seats existed).
-        tag.textContent = (Game.playerSeats.length > 1 && h.seat != null)
-          ? 'Seat ' + (h.seat + 1)
-          : 'Hand ' + (idx + 1);
+        // "Bot N" for a bot's own hand (numbered by bot seat order, not
+        // array position, so it stays stable across that bot's own
+        // splits); "Seat N" for the player's hand whenever more than one
+        // table seat is in play this round — either multiple player seats,
+        // or any bots sharing the table — so it's clear whose hand is
+        // whose; otherwise the original "Hand N" (a single occupied seat
+        // that's been split, no bots at the table — unchanged from before
+        // seats existed).
+        const anyBotsThisRound = Game.hands.some(hh => hh.botNumber != null);
+        tag.textContent = h.botNumber != null
+          ? 'Bot ' + h.botNumber
+          : (Game.playerSeats.length > 1 || anyBotsThisRound) && h.seat != null
+            ? 'Seat ' + (h.seat + 1)
+            : 'Hand ' + (idx + 1);
         g.appendChild(tag);
       }
       const cardsEl = document.createElement('div');
@@ -1944,15 +1956,20 @@ const Render = {
     badge.textContent = `RC ${rcSign}${CountState.running} / TC ${tc>=0?'+':''}${tc.toFixed(1)}`;
   },
   renderActionButtons(){
+    // A bot's turn is automatic end-to-end (see Flow.playBotHand) — the
+    // action row must never let the player hijack it by clicking
+    // Hit/Stand/etc. for a hand that isn't theirs, so everything here
+    // treats an active bot hand exactly like "not the player's turn".
+    const isBotTurn = Game.phase === 'player-turn' && Flow.isBotHand(Game.hands[Game.activeHandIndex]);
     const buttons = document.querySelectorAll('#actionRow [data-action]');
-    const legal = Game.phase === 'player-turn' ? Game.legalActions() : {};
+    const legal = (Game.phase === 'player-turn' && !isBotTurn) ? Game.legalActions() : {};
     buttons.forEach(b => {
       const a = b.dataset.action;
       b.disabled = !legal[a];
     });
-    // Permanently visible for the whole duration of an active hand, hidden
-    // otherwise — never behind a discovery toggle.
-    const hidden = Game.phase !== 'player-turn';
+    // Permanently visible for the whole duration of an active PLAYER hand,
+    // hidden otherwise — never behind a discovery toggle.
+    const hidden = Game.phase !== 'player-turn' || isBotTurn;
     document.getElementById('revealBtn').classList.toggle('hidden', hidden);
     document.getElementById('showOddsBtn').classList.toggle('hidden', hidden);
     if (hidden && Advisor.open) Advisor.close();
@@ -2107,6 +2124,25 @@ const BetSuggestion = {
 };
 
 const Flow = {
+  // True for any hand dealt to a seat currently marked 'bot' — the single
+  // check every bankroll/stats/banner-text spot below uses to keep bot
+  // hands financially and statistically invisible to the player, while
+  // still fully participating in dealing/turns/settlement like any other
+  // hand (see playBotHand()).
+  isBotHand(h){
+    return !!(h && h.seat != null && Game.seats[h.seat] === 'bot');
+  },
+  // A bot's bet exists only so its own hand can be dealt, played, and
+  // settled with normal blackjack math (doubling, split bets, payouts) —
+  // none of that is real money, so it never touches the player's own
+  // Game.bankroll. Every existing bankroll mutation that's keyed to a
+  // specific hand's bet routes through here instead of `Game.bankroll +=`
+  // directly, so a bot hand is a no-op and every other hand (including all
+  // of the player's own, split or not) behaves exactly as before.
+  adjustBankrollForHand(h, delta){
+    if (this.isBotHand(h)) return;
+    Game.bankroll += delta;
+  },
   startBet(value){
     if (Game.phase !== 'betting') return;
     if (Game.bankroll - Game.pendingBet < value) return;
@@ -2182,14 +2218,24 @@ const Flow = {
     Game.phase = 'dealing';
     const epoch = Game.epoch; // see Game.epoch — aborts this sequence if goHome() runs mid-deal
 
-    const seatBetsFinal = Game.playerSeats.map(seat => ({ seat, amt: Game.seatBetAmount(seat) }));
-    const totalBet = seatBetsFinal.reduce((s, x) => s + x.amt, 0);
+    // Bot seats join the round exactly like player seats — one hand each,
+    // in the same left-to-right seat order — but always at a flat
+    // TABLE_MIN_BET (no bet-sizing UI for them) and never touching
+    // Game.bankroll: a bot's bet/payout is bookkeeping on its own hand
+    // object only (see Flow.isBotHand/adjustBankrollForHand), the same way
+    // another real player's chips at the table wouldn't be yours.
+    const botSeats = Game.seats.map((s, i) => (s === 'bot' ? i : null)).filter(i => i !== null);
+    const seatBetsFinal = Game.playerSeats.map(seat => ({ seat, amt: Game.seatBetAmount(seat), botNumber: null }))
+      .concat(botSeats.map((seat, i) => ({ seat, amt: TABLE_MIN_BET, botNumber: i + 1 })))
+      .sort((a, b) => a.seat - b.seat);
+    const totalBet = Game.playerSeats.reduce((s, seat) => s + Game.seatBetAmount(seat), 0);
     Game.bankroll -= totalBet;
     if (Game.playerSeats.length === 1){
       // Single-seat round: keep behaving exactly like the original
       // single-hand carry-forward (Rebet / Auto Deal / finishRound's
-      // "leave the same bet on the table" convenience), unchanged.
-      Game.lastBet = seatBetsFinal[0].amt;
+      // "leave the same bet on the table" convenience), unchanged — and
+      // still correct regardless of where any bot seats land in the array.
+      Game.lastBet = Game.seatBetAmount(Game.playerSeats[0]);
       Game.lastBetChips = Game.betChips.slice();
     }
     Game.pendingBet = 0;
@@ -2199,9 +2245,10 @@ const Flow = {
     Game.dealerHoleRevealed = false;
     Game.insuranceBet = 0;
     Render.clearResult();
-    Game.hands = seatBetsFinal.map(({seat, amt}) => {
+    Game.hands = seatBetsFinal.map(({seat, amt, botNumber}) => {
       const h = Game.newHand([], amt);
       h.seat = seat;
+      h.botNumber = botNumber;
       return h;
     });
     Game.activeHandIndex = 0;
@@ -2240,11 +2287,13 @@ const Flow = {
   insuranceDecision(taken){
     if (Game.phase !== 'insurance') return;
     if (taken){
-      // Basis is the SUM of every hand's bet — one insurance side bet
-      // covering the whole table's action, not just a single hand.
-      // Reduces to the original Game.hands[0].bet/2 exactly when there's
-      // only one hand.
-      const totalBet = Game.hands.reduce((s, h) => s + h.bet, 0);
+      // Basis is the SUM of the PLAYER's own hands' bets only — one
+      // insurance side bet covering the player's own action at the table,
+      // not the bots' (bots always decline insurance automatically and
+      // never contribute to or benefit from this side bet). Reduces to the
+      // original Game.hands[0].bet/2 exactly when there's only one hand
+      // and no bots at the table.
+      const totalBet = Game.hands.filter(h => !this.isBotHand(h)).reduce((s, h) => s + h.bet, 0);
       Game.insuranceBet = Math.floor(totalBet / 2);
       Game.bankroll -= Game.insuranceBet;
     }
@@ -2299,14 +2348,17 @@ const Flow = {
     Game.activeHandIndex = Game.hands.findIndex(h => h.status !== 'blackjack');
     Game.phase = 'player-turn';
     Render.renderAll();
+    this.maybeStartBotTurn(Game.activeHandIndex);
   },
   settleAllVsDealerBlackjack(){
     Game.phase = 'settled';
     let bannerText = 'Dealer Blackjack';
     let cls = 'lose';
     Game.hands.forEach(h => {
+      const isBot = this.isBotHand(h);
       if (HandUtil.isBlackjack(h.cards)){
-        h.result = 'push'; Game.bankroll += h.bet; bannerText = 'Push'; cls='push';
+        h.result = 'push'; this.adjustBankrollForHand(h, h.bet);
+        if (!isBot){ bannerText = 'Push'; cls='push'; }
       } else {
         h.result = 'lose';
       }
@@ -2332,7 +2384,7 @@ const Flow = {
       h.status = 'stood';
       this.nextHandOrDealer();
     } else if (name === 'double'){
-      Game.bankroll -= h.bet;
+      this.adjustBankrollForHand(h, -h.bet);
       h.bet *= 2;
       dealCardTo(h.cards, true);
       h.status = HandUtil.isBust(h.cards) ? 'bust' : 'doubled';
@@ -2341,7 +2393,7 @@ const Flow = {
       this.nextHandOrDealer();
     } else if (name === 'surrender'){
       h.status = 'surrendered';
-      Game.bankroll += Math.floor(h.bet/2);
+      this.adjustBankrollForHand(h, Math.floor(h.bet/2));
       this.nextHandOrDealer();
     } else if (name === 'split'){
       this.doSplit(h);
@@ -2357,13 +2409,14 @@ const Flow = {
   // (only its original single card, no second card yet, not actionable)
   // until nextHandOrDealer() reaches it once handA is fully resolved.
   async doSplit(h){
-    Game.bankroll -= h.bet;
+    this.adjustBankrollForHand(h, -h.bet);
     const c1 = h.cards[0], c2 = h.cards[1];
     const isAces = c1.group === 0;
     const handA = Game.newHand([c1], h.bet);
     const handB = Game.newHand([c2], h.bet);
     handA.fromSplit = true; handB.fromSplit = true;
     handA.seat = h.seat; handB.seat = h.seat; // both halves stay tied to the seat that split
+    handA.botNumber = h.botNumber; handB.botNumber = h.botNumber;
     handA.isSplitAces = isAces; handB.isSplitAces = isAces;
     handB.status = 'pending-split';
     const idx = Game.activeHandIndex;
@@ -2390,6 +2443,59 @@ const Flow = {
     }
     Render.renderAll();
     if (h.status !== 'active') this.nextHandOrDealer();
+    else this.maybeStartBotTurn(idx);
+  },
+  // Every entry point that hands play to a NEW active hand — here, plus
+  // resolvePeekAndContinue() at the top of a round — funnels through this
+  // one check: if that hand's seat is a bot, kick off its automatic turn
+  // (playBotHand) instead of leaving it waiting on a player click. A
+  // player hand is always a no-op here.
+  maybeStartBotTurn(idx){
+    const h = Game.hands[idx];
+    if (this.isBotHand(h) && h.status === 'active') this.playBotHand(idx);
+  },
+  // Plays out a bot's entire turn automatically: pause -> compute the
+  // exact-EV recommendation via the SAME Advisor.compute() the player's
+  // own hint/odds panel uses -> execute it through the SAME Flow.action()/
+  // doSplit() every human action goes through (never a duplicated rules
+  // engine) -> if the hand is still active afterward (another hit, or a
+  // split that didn't auto-resolve), pause and decide again. Stops the
+  // instant the hand is no longer this bot's to act on (advanced by
+  // nextHandOrDealer/dealSecondSplitCard's own logic, or abandoned via
+  // goHome()) — never advances the rotation itself, exactly like a human
+  // action.
+  async playBotHand(idx){
+    const epoch = Game.epoch;
+    for (;;){
+      const h = Game.hands[idx];
+      if (!h || h.status !== 'active' || Game.phase !== 'player-turn' || Game.activeHandIndex !== idx) return;
+      await sleep(botDecisionPauseMs());
+      if (epoch !== Game.epoch) return;
+      const h2 = Game.hands[idx];
+      if (!h2 || h2.status !== 'active' || Game.phase !== 'player-turn' || Game.activeHandIndex !== idx) return;
+      const data = Advisor.compute();
+      if (!data) return; // defensive — shouldn't happen given the checks above
+      const actionName = ACTION_TO_DATA[data.best.code];
+      if (actionName === 'split'){
+        await this.doSplit(h2);
+        // Hand off responsibility here rather than looping back around:
+        // doSplit() -> dealSecondSplitCard() already decides what happens
+        // next for whatever ends up at this same idx (handA) — either it
+        // calls nextHandOrDealer() itself (forced-stand split aces), or,
+        // if the hand stays active, its own maybeStartBotTurn(idx) starts
+        // a FRESH playBotHand loop for it. Continuing THIS loop too would
+        // race that fresh one over the same hand (two concurrent decisions
+        // for one seat) — exactly one loop should ever own a given hand.
+        return;
+      }
+      this.action(actionName);
+      // stand/double/surrender/a busting hit all call nextHandOrDealer()
+      // internally, which is what actually moves play on — nothing left
+      // for this loop to do. Only a non-bust hit leaves THIS hand active
+      // and this same index still the active one, in which case looping
+      // around asks the advisor again for the new (larger) hand.
+      if (actionName !== 'hit') return;
+    }
   },
   nextHandOrDealer(){
     Advisor.close(); // any open recommendation is for the hand that just finished acting
@@ -2401,6 +2507,7 @@ const Flow = {
         this.dealSecondSplitCard(i);
       } else {
         Render.renderAll();
+        this.maybeStartBotTurn(i);
       }
       return;
     }
@@ -2439,21 +2546,29 @@ const Flow = {
     const dTotal = HandUtil.compute(Game.dealerCards).total;
     const dBust = dTotal > 21;
     let anyWin = false, anyLose = false;
+    // Every hand — the player's and every bot's — gets its own correct
+    // result/payout here (bot payouts just never reach Game.bankroll, via
+    // adjustBankrollForHand). anyWin/anyLose, used below for the result
+    // banner, deliberately only track the PLAYER's own hands: a bot
+    // winning or losing has no bearing on whether the banner reads "You
+    // Win".
     Game.hands.forEach(h => {
-      if (h.status === 'surrendered') { h.result='lose'; return; }
-      if (h.status === 'bust') { h.result = 'lose'; anyLose = true; return; }
-      if (h.status === 'blackjack'){ h.result = 'win'; Game.bankroll += Math.floor(h.bet*2.5); anyWin=true; h._fx='win'; return; }
+      const isBot = this.isBotHand(h);
+      if (h.status === 'surrendered') { h.result='lose'; if (!isBot) anyLose = true; return; }
+      if (h.status === 'bust') { h.result = 'lose'; if (!isBot) anyLose = true; return; }
+      if (h.status === 'blackjack'){ h.result = 'win'; this.adjustBankrollForHand(h, Math.floor(h.bet*2.5)); if (!isBot) anyWin=true; h._fx='win'; return; }
       const pTotal = HandUtil.compute(h.cards).total;
-      if (dBust || pTotal > dTotal){ h.result='win'; Game.bankroll += h.bet*2; anyWin=true; h._fx='win'; }
-      else if (pTotal < dTotal){ h.result='lose'; anyLose=true; }
-      else { h.result='push'; Game.bankroll += h.bet; }
+      if (dBust || pTotal > dTotal){ h.result='win'; this.adjustBankrollForHand(h, h.bet*2); if (!isBot) anyWin=true; h._fx='win'; }
+      else if (pTotal < dTotal){ h.result='lose'; if (!isBot) anyLose=true; }
+      else { h.result='push'; this.adjustBankrollForHand(h, h.bet); }
     });
+    const playerHands = Game.hands.filter(h => !this.isBotHand(h));
     let text, cls;
-    if (Game.hands.length > 1){
+    if (playerHands.length > 1){
       text = anyWin && !anyLose ? 'You Win' : (!anyWin && anyLose ? 'Dealer Wins' : 'Mixed Result');
       cls = anyWin && !anyLose ? 'win' : (!anyWin && anyLose ? 'lose' : 'push');
     } else {
-      const only = Game.hands[0];
+      const only = playerHands[0];
       const r = only.result;
       if (only.status === 'blackjack') text = 'Blackjack! You Win';
       else if (only.status === 'surrendered') text = 'Surrendered';
@@ -2470,6 +2585,7 @@ const Flow = {
   },
   recordStats(){
     Game.hands.forEach(h => {
+      if (this.isBotHand(h)) return; // Stats is the player's own session record, not the table's
       Stats.hands++;
       Stats.wagered += h.bet;
       if (h.result === 'win'){
@@ -2538,7 +2654,7 @@ const Flow = {
     CountPeek.hide();
 
     let refund = Game.insuranceBet;
-    Game.hands.forEach(h => { if (h.result === null) refund += h.bet; });
+    Game.hands.forEach(h => { if (h.result === null && !this.isBotHand(h)) refund += h.bet; });
     Game.bankroll += refund;
 
     Game.hands = [];
