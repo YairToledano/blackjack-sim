@@ -105,36 +105,6 @@ body::before{
 }
 .mini-toggle input{accent-color:var(--gold);width:13px;height:13px;}
 
-/* Custom pill-style switch for Auto Deal — same resting chrome as
-   .mini-toggle (dark pill, subtle border) but with a sliding gold knob
-   instead of a native checkbox, matching the felt/gold-trim look. The real
-   <input> stays in the DOM (for native click/keyboard/change behavior) but
-   is visually hidden; the track+knob are its styled sibling, driven purely
-   by the :checked state — no JS needed for the animation itself. */
-.auto-deal-toggle{
-  display:flex;align-items:center;gap:6px;font-size:.68rem;color:#cfd8cf;
-  background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.08);border-radius:8px;
-  padding:5px 8px;cursor:pointer;user-select:none;white-space:nowrap;
-}
-.auto-deal-text{line-height:1;}
-.auto-deal-toggle input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;}
-.switch-track{
-  position:relative;flex:0 0 auto;width:28px;height:15px;border-radius:999px;
-  background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.18);
-  transition:background .2s ease,border-color .2s ease,box-shadow .2s ease;
-}
-.switch-knob{
-  position:absolute;top:1px;left:1px;width:11px;height:11px;border-radius:50%;
-  background:linear-gradient(180deg,var(--gold-light),var(--gold));
-  box-shadow:0 1px 2px rgba(0,0,0,.5);
-  transition:transform .2s ease;
-}
-.auto-deal-toggle input:checked ~ .switch-track{
-  background:rgba(212,175,55,.4);border-color:var(--gold);
-  box-shadow:0 0 8px 1px rgba(212,175,55,.65);
-}
-.auto-deal-toggle input:checked ~ .switch-track .switch-knob{transform:translateX(13px);}
-.auto-deal-toggle input:focus-visible ~ .switch-track{outline:2px solid var(--gold-light);outline-offset:2px;}
 .count-badge{
   font-family:var(--serif);background:rgba(0,0,0,.35);border:1px solid var(--panel-border);border-radius:8px;
   padding:4px 9px;color:var(--gold-light);font-size:.72rem;white-space:nowrap;
@@ -224,16 +194,75 @@ body::before{
 .hand-group.is-bust{animation:shake .5s ease;}
 .hand-tag{position:absolute;top:-8px;left:50%;transform:translateX(-50%);font-size:.56rem;letter-spacing:.15em;background:var(--gold);color:#1a1a1a;padding:1px 7px;border-radius:8px;font-weight:700;}
 
-.betting-circle{
-  width:110px;height:64px;margin:4px auto 2px;border-radius:50%;
+.chip-stack-el{position:absolute;left:50%;top:50%;}
+
+/* ============================================================
+   TABLE SEATS — 5 betting positions in a semicircular arc facing the
+   dealer (a real casino table's shape): the center seat sits closest to
+   the viewer, the two end seats curve back toward the dealer. Positioned
+   with plain nth-child left/bottom offsets (5 fixed seats, no need for
+   JS-computed geometry) rather than absolute-positioning math, so it's
+   cheap and predictable at every viewport size. Shown only during the
+   betting phase (Render.renderAll toggles #seatArc/.player-zone).
+   ============================================================ */
+.seat-arc{position:relative;width:100%;height:132px;flex:0 0 auto;}
+.seat-slot{
+  position:absolute;transform:translateX(-50%);
+  display:flex;flex-direction:column;align-items:center;gap:2px;
+}
+/* calc()'d with a fixed px floor/ceiling (not plain 6%/94%) so the outer two
+   seats — plus their clear-x button, which overhangs further right than the
+   circle itself — never clip past the felt's edge on a narrow phone, where
+   6% of the available width is smaller than half a seat circle. */
+.seat-arc .seat-slot:nth-child(1){left:max(6%, 40px);bottom:70px;}
+.seat-arc .seat-slot:nth-child(2){left:27%;bottom:22px;}
+.seat-arc .seat-slot:nth-child(3){left:50%;bottom:0;}
+.seat-arc .seat-slot:nth-child(4){left:73%;bottom:22px;}
+.seat-arc .seat-slot:nth-child(5){left:min(94%, calc(100% - 40px));bottom:70px;}
+/* Sized generously (58px) specifically so both the chip drag-and-drop and
+   the tap-to-toggle-Bot gesture stay comfortable touch targets on a small
+   screen, per the "drag-and-drop must remain usable on mobile" requirement. */
+.seat-drop-zone{
+  width:58px;height:58px;border-radius:50%;cursor:pointer;
   border:2px dashed var(--gold-dim);
   background:radial-gradient(ellipse at center, rgba(0,0,0,.25), transparent 70%);
   display:flex;align-items:center;justify-content:center;position:relative;
-  flex:0 0 auto;
+  transition:border-color .15s,background .15s,transform .12s,box-shadow .15s;
 }
-.bet-amount{font-family:var(--serif);font-size:.9rem;color:var(--gold-light);text-shadow:0 2px 6px #000;}
-.chips-in-play{position:absolute;inset:0;}
-.chip-stack-el{position:absolute;left:50%;top:50%;}
+.seat-drop-zone.state-player{border-style:solid;border-color:var(--gold);}
+.seat-drop-zone.state-bot{border-style:solid;border-color:rgba(150,180,220,.65);background:radial-gradient(ellipse at center, rgba(90,130,180,.28), transparent 70%);}
+.seat-drop-zone.drag-over{transform:scale(1.15);border-color:var(--gold-light);box-shadow:0 0 16px rgba(212,175,55,.65);}
+.seat-chips-in-play{position:absolute;inset:0;}
+.seat-chip-stack-el{width:26px;height:26px;}
+.seat-bet-total{font-family:var(--serif);font-size:.72rem;color:var(--gold-light);text-shadow:0 2px 5px #000;pointer-events:none;}
+.seat-drop-zone.state-bot .seat-bet-total{color:#a9c6e8;}
+.seat-clear-btn{
+  position:absolute;top:-7px;right:-7px;width:20px;height:20px;border-radius:50%;padding:0;
+  background:rgba(0,0,0,.75);border:1px solid var(--gold-dim);color:var(--gold-light);
+  font-size:.62rem;line-height:1;cursor:pointer;
+}
+@media (max-height:720px){
+  .seat-arc{height:104px;}
+  .seat-arc .seat-slot:nth-child(1),.seat-arc .seat-slot:nth-child(5){bottom:56px;}
+  .seat-arc .seat-slot:nth-child(2),.seat-arc .seat-slot:nth-child(4){bottom:18px;}
+}
+@media (max-width:480px){
+  .seat-arc{height:92px;}
+  .seat-drop-zone{width:46px;height:46px;}
+  .seat-chip-stack-el{width:20px;height:20px;}
+  .seat-bet-total{font-size:.62rem;}
+  .seat-arc .seat-slot:nth-child(1),.seat-arc .seat-slot:nth-child(5){bottom:50px;}
+  .seat-arc .seat-slot:nth-child(2),.seat-arc .seat-slot:nth-child(4){bottom:16px;}
+}
+
+/* Floating chip that follows the pointer during a drag (see ChipDrag) —
+   fixed positioning + pointer-events:none so document.elementFromPoint()
+   during the drag always sees what's genuinely underneath it. */
+#chipDragGhost{
+  position:fixed;top:0;left:0;width:44px;height:44px;
+  transform:translate(-50%,-50%);pointer-events:none;z-index:500;
+  filter:drop-shadow(0 6px 10px rgba(0,0,0,.6));
+}
 
 /* ============================================================
    CARD SVG
@@ -297,16 +326,11 @@ body::before{
    ============================================================ */
 .controls{display:flex;flex-direction:column;gap:6px;align-items:center;flex:0 0 auto;}
 .chip-rack{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;}
-.chip-btn{background:none;border:none;cursor:pointer;padding:0;width:44px;height:44px;transition:transform .12s;}
+.chip-btn{background:none;border:none;cursor:pointer;padding:0;width:44px;height:44px;transition:transform .12s;touch-action:none;}
 .chip-btn:hover{transform:translateY(-4px);}
 .chip-btn:active{transform:translateY(0) scale(.94);}
 .chip-btn svg{width:100%;height:100%;filter:drop-shadow(0 4px 6px rgba(0,0,0,.5));}
 .bet-row,.action-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center;}
-.bet-suggestion{
-  font-size:.72rem;color:var(--gold-light);text-align:center;max-width:420px;
-  background:rgba(0,0,0,.3);border:1px solid var(--panel-border);border-radius:8px;padding:5px 10px;
-}
-.bet-suggestion.warn{color:#ffdca0;}
 .btn{
   font-family:var(--sans);font-weight:600;font-size:.78rem;letter-spacing:.02em;
   padding:8px 13px;border-radius:20px;border:1px solid var(--panel-border);
@@ -339,11 +363,10 @@ body::before{
    it's the flex:1 sibling of the now-hidden pieces. */
 #tableWrap.count-training-mode .controls,
 #tableWrap.count-training-mode .footer-bar,
-#tableWrap.count-training-mode .betting-circle,
+#tableWrap.count-training-mode .seat-arc,
 #tableWrap.count-training-mode .hint-cluster,
 #tableWrap.count-training-mode #countPeekBtn,
-#tableWrap.count-training-mode #countBadge,
-#tableWrap.count-training-mode .auto-deal-toggle{
+#tableWrap.count-training-mode #countBadge{
   display:none !important;
 }
 .quiz-stepper{display:flex;align-items:center;justify-content:center;gap:10px;margin:8px 0;}
@@ -432,28 +455,21 @@ body::before{
 @media (max-height:720px){
   .card-slot{width:58px;height:82px;}
   .cards .card-slot{margin-left:-22px;}
-  .betting-circle{width:90px;height:52px;}
   .zone-label{margin-bottom:0;}
   .hand-total{font-size:.72rem;padding:0 6px;min-height:16px;}
 }
 @media (max-height:620px){
   .card-slot{width:48px;height:68px;}
   .cards .card-slot{margin-left:-18px;}
-  .betting-circle{width:76px;height:42px;margin:2px auto;}
-  .bet-amount{font-size:.76rem;}
   .felt{padding:6px 8px 4px;}
 }
 @media (max-width:480px){
   .card-slot{width:54px;height:76px;}
   .cards .card-slot{margin-left:-20px;}
-  .betting-circle{width:92px;height:56px;}
   .brand{font-size:1.05rem;}
   .hand-groups{gap:6px;}
   .pen-bar{width:34px;}
   .icon-btn{padding:6px 8px;font-size:.68rem;}
-  .auto-deal-toggle{padding:4px 6px;gap:4px;font-size:.64rem;}
-  .switch-track{width:24px;}
-  .auto-deal-toggle input:checked ~ .switch-track .switch-knob{transform:translateX(9px);}
   .chip-btn{width:38px;height:38px;}
   .btn{min-width:0;padding:7px 9px;font-size:.72rem;}
   .action-row{gap:5px;}
@@ -506,46 +522,6 @@ body::before{
   .home-btn{min-width:0;width:100%;max-width:280px;}
 }
 
-/* SEAT SELECTION — 5 seats in a shallow arc (a cheap, safe stand-in for
-   true circular table geometry: each seat's own vertical offset via
-   nth-child, no absolute positioning/overflow risk). Hover is color-only
-   (no transform) specifically so it never fights the arc offset. */
-.seat-row{display:flex;gap:14px;align-items:flex-end;justify-content:center;flex-wrap:wrap;margin:4px 0;max-width:520px;}
-.seat-row > :nth-child(1),.seat-row > :nth-child(5){transform:translateY(16px);}
-.seat-row > :nth-child(2),.seat-row > :nth-child(4){transform:translateY(6px);}
-.seat-btn{
-  display:flex;flex-direction:column;align-items:center;gap:4px;
-  width:74px;padding:10px 6px;border-radius:14px;cursor:pointer;
-  font-family:var(--sans);background:rgba(0,0,0,.3);
-  border:2px dashed var(--gold-dim);color:#cfd8cf;
-  transition:border-color .15s,background .15s;
-}
-.seat-btn:hover{border-color:var(--gold);}
-.seat-btn .seat-num{font-family:var(--serif);font-size:1.15rem;color:var(--gold-light);line-height:1;}
-.seat-btn .seat-state{font-size:.66rem;letter-spacing:.05em;text-transform:uppercase;}
-.seat-btn.state-player{border-style:solid;border-color:var(--gold);background:linear-gradient(180deg,rgba(212,175,55,.3),rgba(212,175,55,.12));}
-.seat-btn.state-player .seat-state{color:var(--gold-light);font-weight:700;}
-.seat-btn.state-bot{border-style:solid;border-color:rgba(150,180,220,.55);background:rgba(90,130,180,.16);}
-.seat-btn.state-bot .seat-state{color:#a9c6e8;}
-.seat-actions{display:flex;gap:14px;margin-top:8px;}
-@media (max-width:480px){
-  .seat-row{gap:10px;}
-  .seat-btn{width:62px;padding:8px 4px;}
-}
-
-/* Only shown when more than one seat is occupied — see
-   Render.renderSeatBetRow(). Small pill switcher, same resting chrome as
-   .mini-toggle, so the chip rack always visibly reads as "acting on the
-   highlighted seat". */
-.seat-bet-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;}
-.seat-bet-pill{
-  font-family:var(--sans);font-size:.7rem;font-weight:600;color:#cfd8cf;
-  background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.1);border-radius:999px;
-  padding:5px 11px;cursor:pointer;transition:border-color .15s,background .15s,color .15s;
-}
-.seat-bet-pill.funded{color:var(--gold-light);}
-.seat-bet-pill.active{border-color:var(--gold);background:rgba(212,175,55,.18);box-shadow:0 0 0 1px rgba(212,175,55,.35);}
-
 /* Small, unobtrusive toast telling the player a new version of the game
    has just taken over in the background (see the service-worker update
    flow near the bottom of this file) — tap it to reload and start using
@@ -584,19 +560,6 @@ body::before{
   </div>
 </div>
 
-<!-- SEAT SELECTION — the step between the home screen and the table.
-     Tapping a seat cycles it Empty -> You -> Bot -> Empty (SeatSelect.cycle);
-     at least one seat must be "You" before Confirm Seats unlocks. Seats are
-     rendered by SeatSelect.render() into #seatRow. -->
-<div id="seatScreen" class="full-screen-felt hidden">
-  <div class="loading-logo">Choose Your Seats<small>TAP A SEAT TO SIT &middot; TAP AGAIN FOR BOT OR EMPTY</small></div>
-  <div class="seat-row" id="seatRow"></div>
-  <div class="seat-actions">
-    <button class="btn ghost home-btn" id="seatBackBtn">🏠 Home</button>
-    <button class="btn primary home-btn" id="confirmSeatsBtn" disabled>Confirm Seats</button>
-  </div>
-</div>
-
 <div class="wrap hidden" id="tableWrap">
 
   <div class="topbar">
@@ -609,15 +572,6 @@ body::before{
       </div>
       <button class="mini-toggle" id="countPeekBtn" title="Peek at the count for 2 seconds">👁 Count</button>
       <span class="count-badge hidden" id="countBadge">RC 0 / TC 0.0</span>
-      <!-- Lives here (not in #betRow) specifically so it stays visible and
-           clickable through the ENTIRE hand, not just during the betting
-           phase — otherwise the player only has a brief window to turn it
-           off before AutoDeal.trigger() fires on the next round. -->
-      <label class="auto-deal-toggle" title="Automatically re-bet the same amount and deal the next hand">
-        <span class="auto-deal-text">🔁 Auto Deal</span>
-        <input type="checkbox" id="autoDealToggle">
-        <span class="switch-track"><span class="switch-knob"></span></span>
-      </label>
       <div class="topbar-buttons">
         <button class="icon-btn" id="homeBtn" title="Return to the home screen">🏠 Home</button>
         <button class="icon-btn" id="statsBtn">📊 Stats</button>
@@ -657,26 +611,59 @@ body::before{
       </div>
     </div>
 
-    <div class="betting-circle" id="bettingCircle">
-      <div class="chips-in-play" id="chipsInPlay"></div>
-      <div class="bet-amount" id="betAmount">Place a bet</div>
+    <!-- 5 table seats in a semicircular arc facing the dealer (positioned
+         via nth-child on .seat-slot — see .seat-arc CSS), shown only
+         during the betting phase. Every round, each seat is decided fresh
+         by interacting with it directly: drag a chip from the rack below
+         (ChipDrag) onto its drop zone to bet there as the player; tap the
+         drop zone itself (when it has no player chip on it) to toggle
+         Bot/Empty (TableSeats.tapBot); its own ✕ (TableSeats.clearSeat)
+         removes a placed bet. -->
+    <div class="seat-arc" id="seatArc">
+      <div class="seat-slot">
+        <div class="seat-drop-zone" id="seatZone0" data-seat="0">
+          <div class="seat-chips-in-play" id="seatChips0"></div>
+          <div class="seat-bet-total" id="seatTotal0">Empty</div>
+        </div>
+        <button class="seat-clear-btn hidden" id="seatClear0" title="Clear this seat">✕</button>
+      </div>
+      <div class="seat-slot">
+        <div class="seat-drop-zone" id="seatZone1" data-seat="1">
+          <div class="seat-chips-in-play" id="seatChips1"></div>
+          <div class="seat-bet-total" id="seatTotal1">Empty</div>
+        </div>
+        <button class="seat-clear-btn hidden" id="seatClear1" title="Clear this seat">✕</button>
+      </div>
+      <div class="seat-slot">
+        <div class="seat-drop-zone" id="seatZone2" data-seat="2">
+          <div class="seat-chips-in-play" id="seatChips2"></div>
+          <div class="seat-bet-total" id="seatTotal2">Empty</div>
+        </div>
+        <button class="seat-clear-btn hidden" id="seatClear2" title="Clear this seat">✕</button>
+      </div>
+      <div class="seat-slot">
+        <div class="seat-drop-zone" id="seatZone3" data-seat="3">
+          <div class="seat-chips-in-play" id="seatChips3"></div>
+          <div class="seat-bet-total" id="seatTotal3">Empty</div>
+        </div>
+        <button class="seat-clear-btn hidden" id="seatClear3" title="Clear this seat">✕</button>
+      </div>
+      <div class="seat-slot">
+        <div class="seat-drop-zone" id="seatZone4" data-seat="4">
+          <div class="seat-chips-in-play" id="seatChips4"></div>
+          <div class="seat-bet-total" id="seatTotal4">Empty</div>
+        </div>
+        <button class="seat-clear-btn hidden" id="seatClear4" title="Clear this seat">✕</button>
+      </div>
     </div>
   </div>
 
   <div class="controls">
-    <!-- Only shown/populated when more than one seat is occupied this
-         round (Render.renderSeatBetRow) — lets the player see and switch
-         which occupied seat's independent bet the chip rack below is
-         currently acting on (Flow.switchBetSeat). -->
-    <div class="seat-bet-row hidden" id="seatBetRow"></div>
     <div class="chip-rack" id="chipRack"></div>
     <div class="bet-row" id="betRow">
-      <button class="btn ghost" id="clearBetBtn">Clear Bet</button>
+      <button class="btn ghost" id="clearBetBtn">Clear All</button>
       <button class="btn primary" id="dealBtn" disabled>Deal</button>
-      <button class="btn ghost" id="rebetBtn">Rebet</button>
-      <button class="btn ghost" id="suggestBetBtn" title="Recommend a bet size from the current true count">Suggest Bet</button>
     </div>
-    <div class="bet-suggestion hidden" id="betSuggestion"></div>
     <div class="insurance-box hidden" id="insuranceBox">
       <p>Dealer shows an Ace &mdash; Insurance? (costs half your bet, pays 2:1)</p>
       <div class="bet-row">
@@ -698,6 +685,11 @@ body::before{
     <div>Bet: <b>$<span id="currentBetTxt">0</span></b></div>
   </div>
 </div>
+
+<!-- Floating chip visual that follows the pointer during a drag from the
+     chip rack to a seat (ChipDrag) — pointer-events:none so it never
+     interferes with detecting which seat is underneath it. -->
+<div id="chipDragGhost" class="hidden"></div>
 
 <!-- The odds/probability side panel itself stays a fixed overlay (never
      part of page flow, so opening it can never cause the page to need
@@ -1466,35 +1458,30 @@ function trueCount(runningCount, cardsLeft){
 const Game = {
   shoe: null,
   bankroll: Rules.startBankroll,
-  pendingBet: 0,
-  betChips: [],         // denominations currently visible in the betting circle
-  lastBetChips: [],
   hands: [],           // array of hand objects for the current round
   activeHandIndex: -1,
   dealerCards: [],
   dealerHoleRevealed: false,
   phase: 'betting',     // betting | insurance | player-turn | dealer-turn | settled
   insuranceBet: 0,
-  lastBet: 0,
   handIdSeq: 0,
-  // SEATS — 5 table positions, each 'empty' | 'bot' | 'player' (see
-  // SeatSelect). Bot behaves identically to empty until bot logic exists.
-  // playerSeats is the ordered (by seat index) list of seats the player
-  // occupies for the CURRENT confirmed configuration; each becomes its own
-  // hand in Game.hands at deal time, played through the exact same
-  // sequential activeHandIndex/nextHandOrDealer() rotation already used
-  // for split hands. activeBetSeat/seatBets track independent in-progress
-  // bets per seat during the betting phase — see Flow.switchBetSeat().
+  // SEATS — 5 table positions, each independently 'empty' | 'bot' |
+  // 'player', decided FRESH every round by interacting directly with the
+  // table (see TableSeats): dragging a chip onto a seat marks it 'player'
+  // and adds that chip to seatChips[seat]; tapping an empty seat cycles
+  // 'empty'<->'bot'. playerSeats is the derived, seat-ordered list of
+  // 'player' seats — kept in sync by recomputePlayerSeats() after every
+  // seat mutation — each becoming its own hand at deal time, played
+  // through the exact same sequential activeHandIndex/nextHandOrDealer()
+  // rotation already used for split hands.
   seats: ['empty', 'empty', 'empty', 'empty', 'empty'],
+  seatChips: [[], [], [], [], []], // seat index -> chip denominations dragged onto it this round
   playerSeats: [],
-  activeBetSeat: null,
-  seatBets: {}, // seat index -> {amount, chips[]} for seats OTHER than activeBetSeat
   // Bumped only by Flow.goHome(). Every in-flight async step (card-dealing
-  // sequences, the dealer-turn loop, the post-round auto-deal timer) checks
-  // its own epoch snapshot against this before touching Game state, so
-  // leaving mid-hand cleanly abandons whatever was still in flight instead
-  // of letting it keep mutating state — or auto-dealing a new hand — in the
-  // background after the player is back on the home screen.
+  // sequences, the dealer-turn loop) checks its own epoch snapshot against
+  // this before touching Game state, so leaving mid-hand cleanly abandons
+  // whatever was still in flight instead of letting it keep mutating
+  // state in the background after the player is back on the home screen.
   epoch: 0,
   // 'normal' (the full betting/seats game) | 'countTraining' (see
   // CountTraining — a separate, simplified auto-looping solo mode). A few
@@ -1528,23 +1515,32 @@ const Game = {
       status: 'active',      // active | stood | bust | doubled | surrendered | blackjack
       isSplitAces: false,
       fromSplit: false,
-      seat: null,             // which table seat this hand belongs to (null for pre-seat-selection code paths)
+      seat: null,             // which table seat this hand belongs to
       botNumber: null,        // 1-indexed position among bot seats this round (null for the player's own hands)
       result: null
     };
   },
 
-  // The current bet amount for a given occupied seat during the betting
-  // phase — the active seat's live figure is Game.pendingBet itself; every
-  // other occupied seat's in-progress bet is parked in Game.seatBets (see
-  // Flow.switchBetSeat()).
+  // The current bet amount for a given seat — always just the sum of the
+  // chips actually dragged onto it (only meaningful while seats[seat] is
+  // 'player', but harmlessly 0 for an empty/bot seat either way since
+  // clearing a seat also empties its chip array).
   seatBetAmount(seat){
-    if (seat === this.activeBetSeat) return this.pendingBet;
-    return this.seatBets[seat] ? this.seatBets[seat].amount : 0;
+    return this.seatChips[seat].reduce((a, b) => a + b, 0);
   },
-  allSeatsBetPlaced(){
-    if (!this.playerSeats.length) return false;
-    return this.playerSeats.every(seat => this.seatBetAmount(seat) > 0);
+  // Deal is enabled once ANY seat has been configured — a player bet or a
+  // bot — not "every seat funded" (there's no pre-game seat list to fill
+  // anymore; a seat only ever becomes 'player' at the moment a chip
+  // actually lands on it, so a configured player seat is always funded by
+  // construction).
+  hasAnyConfiguredSeat(){
+    return this.seats.some(s => s !== 'empty');
+  },
+  // Keeps playerSeats (the ordered list every downstream system — dealing,
+  // bots, rendering, insurance — treats as "the hands to deal") in sync
+  // with Game.seats. Call after any seat-state mutation.
+  recomputePlayerSeats(){
+    this.playerSeats = this.seats.map((s, i) => (s === 'player' ? i : null)).filter(i => i !== null);
   }
 };
 
@@ -1953,25 +1949,39 @@ const Render = {
   },
   renderBankroll(){
     document.getElementById('bankrollTxt').textContent = Game.bankroll.toLocaleString();
-    document.getElementById('currentBetTxt').textContent = (Game.pendingBet || (Game.hands[0]?Game.hands[0].bet:0)).toLocaleString();
+    const total = Game.phase === 'betting'
+      ? Game.seats.reduce((sum, _, i) => sum + Game.seatBetAmount(i), 0)
+      : Game.hands.filter(h => !Flow.isBotHand(h)).reduce((sum, h) => sum + h.bet, 0);
+    document.getElementById('currentBetTxt').textContent = total.toLocaleString();
   },
-  renderChipsInPlay(){
-    const el = document.getElementById('chipsInPlay');
-    el.innerHTML = '';
-    const chips = Game.betChips;
-    const total = chips.reduce((a,b)=>a+b, 0);
-    chips.forEach((v, i) => {
-      const c = document.createElement('div');
-      c.className = 'chip-stack-el';
-      c.style.width = '38px'; c.style.height = '38px';
-      c.style.transform = `translate(-50%, calc(-50% - ${i*5}px))`;
-      c.style.filter = 'drop-shadow(0 3px 4px rgba(0,0,0,.5))';
-      c.innerHTML = chipSVG(v);
-      el.appendChild(c);
-    });
-    const seatPrefix = (Game.phase === 'betting' && Game.playerSeats.length > 1)
-      ? `Seat ${Game.activeBetSeat + 1} — ` : '';
-    document.getElementById('betAmount').textContent = seatPrefix + (total > 0 ? ('$' + total) : 'Place a bet');
+  // One drop zone per table seat (see the 5 static .seat-drop-zone
+  // elements in #seatArc) — Empty/Bot/$amount label, the actual chip
+  // stack dragged onto it (ChipDrag/TableSeats.dropChip), and its own ✕
+  // (TableSeats.clearSeat) shown only once it's funded.
+  renderSeatArc(){
+    for (let seat = 0; seat < 5; seat++){
+      const state = Game.seats[seat];
+      const zone = document.getElementById('seatZone' + seat);
+      const chipsEl = document.getElementById('seatChips' + seat);
+      const totalEl = document.getElementById('seatTotal' + seat);
+      const clearBtn = document.getElementById('seatClear' + seat);
+      const amt = Game.seatBetAmount(seat);
+
+      zone.classList.toggle('state-player', state === 'player');
+      zone.classList.toggle('state-bot', state === 'bot');
+
+      chipsEl.innerHTML = '';
+      Game.seatChips[seat].forEach((v, i) => {
+        const c = document.createElement('div');
+        c.className = 'chip-stack-el seat-chip-stack-el';
+        c.style.transform = `translate(-50%, calc(-50% - ${i * 4}px))`;
+        c.innerHTML = chipSVG(v);
+        chipsEl.appendChild(c);
+      });
+
+      totalEl.textContent = state === 'player' ? ('$' + amt) : (state === 'bot' ? 'BOT' : 'Empty');
+      clearBtn.classList.toggle('hidden', amt === 0);
+    }
   },
   renderChipRack(){
     const rack = document.getElementById('chipRack');
@@ -1980,8 +1990,8 @@ const Render = {
       const btn = document.createElement('button');
       btn.className = 'chip-btn';
       btn.innerHTML = chipSVG(v);
-      btn.title = 'Bet $' + v;
-      btn.addEventListener('click', () => UI.addChip(v));
+      btn.title = 'Drag onto a seat to bet $' + v;
+      btn.addEventListener('pointerdown', (e) => ChipDrag.startFromRack(v, e));
       rack.appendChild(btn);
     });
   },
@@ -2026,48 +2036,28 @@ const Render = {
     document.getElementById('showOddsBtn').classList.toggle('hidden', hidden);
     if (hidden && Advisor.open) Advisor.close();
   },
-  // A small row of "Seat N: $amount" pills, one per occupied player seat —
-  // only shown once more than one seat is in play, letting the player see
-  // and switch which seat's independent bet the chip rack / betting circle
-  // are currently acting on (see Flow.switchBetSeat()). A single occupied
-  // seat never shows this row at all, leaving that flow visually identical
-  // to the original single-bet betting UI.
-  renderSeatBetRow(){
-    const row = document.getElementById('seatBetRow');
-    if (Game.phase !== 'betting' || Game.playerSeats.length <= 1){
-      row.classList.add('hidden');
-      row.innerHTML = '';
-      return;
-    }
-    row.classList.remove('hidden');
-    row.innerHTML = '';
-    Game.playerSeats.forEach(seat => {
-      const amt = Game.seatBetAmount(seat);
-      const btn = document.createElement('button');
-      btn.className = 'seat-bet-pill'
-        + (seat === Game.activeBetSeat ? ' active' : '')
-        + (amt > 0 ? ' funded' : '');
-      btn.textContent = `Seat ${seat + 1}: $${amt}`;
-      btn.addEventListener('click', () => Flow.switchBetSeat(seat));
-      row.appendChild(btn);
-    });
-  },
   renderAll(){
     this.renderDealer();
     this.renderHands();
     this.renderShoe();
     this.renderBankroll();
-    this.renderChipsInPlay();
+    this.renderSeatArc();
     this.renderActionButtons();
-    this.renderSeatBetRow();
     this.renderCount();
     const dealBtn = document.getElementById('dealBtn');
-    dealBtn.disabled = !(Game.phase === 'betting' && Game.allSeatsBetPlaced());
-    document.getElementById('rebetBtn').disabled = !(Game.phase === 'betting' && Game.playerSeats.length === 1 && Game.lastBet > 0 && Game.pendingBet === 0);
-    document.getElementById('clearBetBtn').disabled = !(Game.phase === 'betting' && Game.pendingBet > 0);
+    dealBtn.disabled = !(Game.phase === 'betting' && Game.hasAnyConfiguredSeat());
+    document.getElementById('clearBetBtn').disabled = !(Game.phase === 'betting' && Game.hasAnyConfiguredSeat());
     document.getElementById('insuranceBox').classList.toggle('hidden', Game.phase !== 'insurance');
     document.getElementById('betRow').style.display = (Game.phase === 'betting') ? 'flex' : 'none';
     document.getElementById('chipRack').style.display = (Game.phase === 'betting') ? 'flex' : 'none';
+    document.getElementById('seatArc').style.display = (Game.phase === 'betting') ? 'block' : 'none';
+    // Count Training's own hand lives in this same .player-zone/#handGroups
+    // (see CountTraining.playHand) but never sets Game.phase away from
+    // 'betting' at all, so it's shown there unconditionally too — the
+    // betting-phase-only hiding is purely a normal-mode "nothing dealt yet"
+    // optimization, not a rule this mode is subject to.
+    document.querySelector('.player-zone').style.display =
+      (Game.mode === 'countTraining' || Game.phase !== 'betting') ? 'flex' : 'none';
     document.getElementById('actionRow').style.display = (Game.phase === 'player-turn') ? 'flex' : 'none';
   }
 };
@@ -2140,41 +2130,6 @@ function dealCardTo(arr, visible){
   return card;
 }
 
-// Bet-suggestion note (below the bet row): shown by Flow.suggestBet() and
-// by AutoDeal's fallback-amount warning. Click-outside-to-close is armed
-// only while it's visible, and always disarmed first on show() so repeated
-// opens never stack listeners.
-const BetSuggestion = {
-  _outsideClickHandler: null,
-  show(text, warn){
-    const el = document.getElementById('betSuggestion');
-    el.textContent = text;
-    el.classList.remove('hidden');
-    el.classList.toggle('warn', !!warn);
-    this._arm();
-  },
-  hide(){
-    document.getElementById('betSuggestion').classList.add('hidden');
-    this._disarm();
-  },
-  _arm(){
-    this._disarm();
-    const el = document.getElementById('betSuggestion');
-    const trigger = document.getElementById('suggestBetBtn');
-    this._outsideClickHandler = (e) => {
-      if (el.contains(e.target) || trigger.contains(e.target)) return;
-      this.hide();
-    };
-    document.addEventListener('click', this._outsideClickHandler);
-  },
-  _disarm(){
-    if (this._outsideClickHandler){
-      document.removeEventListener('click', this._outsideClickHandler);
-      this._outsideClickHandler = null;
-    }
-  }
-};
-
 const Flow = {
   // True for any hand dealt to a seat currently marked 'bot' — the single
   // check every bankroll/stats/banner-text spot below uses to keep bot
@@ -2195,65 +2150,6 @@ const Flow = {
     if (this.isBotHand(h)) return;
     Game.bankroll += delta;
   },
-  startBet(value){
-    if (Game.phase !== 'betting') return;
-    if (Game.bankroll - Game.pendingBet < value) return;
-    Game.pendingBet += value;
-    Game.betChips.push(value);
-    BetSuggestion.hide();
-    Render.renderAll();
-  },
-  clearBet(){
-    if (Game.phase !== 'betting') return;
-    Game.pendingBet = 0;
-    Game.betChips = [];
-    Render.renderAll();
-  },
-  // Switches which occupied seat the chip rack / betting circle / Clear
-  // Bet / Rebet / Suggest Bet are currently acting on — only relevant when
-  // more than one seat is occupied (see the seat-bet-row UI, only shown in
-  // that case). The seat being LEFT has its live pendingBet/betChips
-  // parked in Game.seatBets; the seat being ENTERED has its parked amount
-  // (or $0, if never bet on yet) restored into pendingBet/betChips, so all
-  // the existing single-bet UI/logic keeps working unmodified — it always
-  // just operates on "whichever seat is active right now".
-  switchBetSeat(seat){
-    if (Game.phase !== 'betting' || seat === Game.activeBetSeat) return;
-    Game.seatBets[Game.activeBetSeat] = { amount: Game.pendingBet, chips: Game.betChips.slice() };
-    const parked = Game.seatBets[seat];
-    Game.pendingBet = parked ? parked.amount : 0;
-    Game.betChips = parked ? parked.chips.slice() : [];
-    Game.activeBetSeat = seat;
-    BetSuggestion.hide();
-    Render.renderAll();
-  },
-  rebet(){
-    if (Game.phase !== 'betting' || !Game.lastBet) return;
-    if (Game.bankroll < Game.lastBet) return;
-    Game.pendingBet = Game.lastBet;
-    Game.betChips = Game.lastBetChips.slice();
-    Render.renderAll();
-  },
-  // Recommends a bet size from the CURRENT true count, recalculated fresh
-  // every click (never cached from an earlier point in the shoe). See the
-  // BET_SPREAD_* constants near the top of the file for the simplified
-  // advantage-play model this uses — display only, does not place the bet.
-  suggestBet(){
-    if (Game.phase !== 'betting') return;
-    const tc = trueCount(CountState.running, Game.shoe.remainingCount());
-    const tcStr = (tc >= 0 ? '+' : '') + tc.toFixed(1);
-    const units = recommendedBetUnits(tc);
-    let amount = units * TABLE_MIN_BET;
-    amount = Math.max(TABLE_MIN_BET, Math.min(amount, Game.bankroll || TABLE_MIN_BET));
-    const edgePct = edgePctFromTrueCount(tc);
-    let text;
-    if (tc <= BET_SPREAD_NO_EDGE_TC){
-      text = `True count ${tcStr} → no edge. Flat bet — no edge, bet the minimum ($${amount}).`;
-    } else {
-      text = `True count ${tcStr} → estimated edge +${edgePct.toFixed(1)}%. Recommended bet: ${units} unit${units>1?'s':''} ($${amount}).`;
-    }
-    BetSuggestion.show(text, false);
-  },
   // Deals the opening round as a natural, human-paced sequence rather than
   // all at once: one card to each occupied seat in seat order, then the
   // dealer's up-card, then a second card to each seat in seat order, then
@@ -2264,7 +2160,7 @@ const Flow = {
   // a rapid double click on Deal can't re-enter this while cards are still
   // in the air.
   async deal(){
-    if (Game.phase !== 'betting' || !Game.allSeatsBetPlaced()) return;
+    if (Game.phase !== 'betting' || !Game.hasAnyConfiguredSeat()) return;
     Advisor.close();
     Game.reshuffleIfNeeded();
     Game.phase = 'dealing';
@@ -2282,17 +2178,6 @@ const Flow = {
       .sort((a, b) => a.seat - b.seat);
     const totalBet = Game.playerSeats.reduce((s, seat) => s + Game.seatBetAmount(seat), 0);
     Game.bankroll -= totalBet;
-    if (Game.playerSeats.length === 1){
-      // Single-seat round: keep behaving exactly like the original
-      // single-hand carry-forward (Rebet / Auto Deal / finishRound's
-      // "leave the same bet on the table" convenience), unchanged — and
-      // still correct regardless of where any bot seats land in the array.
-      Game.lastBet = Game.seatBetAmount(Game.playerSeats[0]);
-      Game.lastBetChips = Game.betChips.slice();
-    }
-    Game.pendingBet = 0;
-    Game.betChips = [];
-    Game.seatBets = {};
     Game.dealerCards = [];
     Game.dealerHoleRevealed = false;
     Game.insuranceBet = 0;
@@ -2655,36 +2540,14 @@ const Flow = {
   },
   finishRound(){
     Game.phase = 'betting';
-    // Keep the just-finished bet set on the table automatically rather than
-    // resetting to zero, so Deal is immediately clickable again with the
-    // same amount — no manual "Rebet" click or re-picking chips required.
-    // The player can still change it (chips, Clear Bet) before dealing;
-    // this only removes the need to reconfirm the SAME amount. Independent
-    // of Auto Deal below, which has its own bankroll-fallback logic and
-    // runs (or not) regardless of this. Only meaningful for a single
-    // occupied seat — Game.lastBet is one number, so it can't represent
-    // "the bet" for several independently-funded seats at once; a
-    // multi-seat round always starts its next betting phase fresh instead.
-    Game.seatBets = {};
-    if (Game.playerSeats.length === 1 && Game.lastBet > 0 && Game.bankroll >= Game.lastBet){
-      Game.pendingBet = Game.lastBet;
-      Game.betChips = Game.lastBetChips.slice();
-    } else {
-      Game.pendingBet = 0;
-      Game.betChips = [];
-    }
+    // Every seat goes back to Empty for the next round — seat/bet
+    // decisions are made FRESH each round by design (drag chips, tap for
+    // Bot), never carried forward from the previous one.
+    TableSeats.resetAll();
     const epoch = Game.epoch; // see Game.epoch — abandoned via goHome()
     setTimeout(() => {
       if (epoch !== Game.epoch) return;
       Render.renderAll();
-      // Only ever reached once the hand is FULLY settled (finishRound is
-      // exclusively called from settle() / settleAllVsDealerBlackjack(),
-      // never mid-insurance, mid-split, or any other unresolved state), so
-      // it's always safe to consider auto-dealing the next hand here.
-      if (AutoDeal.enabled) setTimeout(() => {
-        if (epoch !== Game.epoch) return;
-        AutoDeal.trigger();
-      }, 1300);
     }, 50);
   },
   // Abandons whatever hand/round is currently in flight and returns to a
@@ -2693,14 +2556,12 @@ const Flow = {
   // on a hand that never got a result are refunded (leaving mid-hand
   // shouldn't just silently forfeit the player's money); bumping
   // Game.epoch is what makes every pending async chain (card-dealing
-  // sequences, the dealer-turn loop, the post-round auto-deal timer) see
-  // itself as stale and no-op instead of continuing in the background.
+  // sequences, the dealer-turn loop) see itself as stale and no-op instead
+  // of continuing in the background.
   goHome(){
     Game.epoch++;
-    AutoDeal.enabled = false;
-    document.getElementById('autoDealToggle').checked = false;
+    ChipDrag.cancel(); // no-op if nothing was mid-drag
     Advisor.close();
-    BetSuggestion.hide();
     document.getElementById('settingsModal').classList.add('hidden');
     document.getElementById('statsModal').classList.add('hidden');
     CountPeek.hide();
@@ -2715,9 +2576,7 @@ const Flow = {
     Game.dealerCards = [];
     Game.dealerHoleRevealed = false;
     Game.insuranceBet = 0;
-    Game.pendingBet = 0;
-    Game.betChips = [];
-    Game.seatBets = {}; // any other seats' still-parked (never-deducted) in-progress bets are just discarded
+    TableSeats.resetAll();
     Game.phase = 'betting';
     Render.clearResult();
     Render.renderAll();
@@ -2728,53 +2587,124 @@ const Flow = {
 };
 
 /* ---------------------------------------------------------------------------
-   SEAT SELECTION — the step between the home screen and the actual table.
-   5 seats, each independently 'empty' | 'bot' | 'player' (Bot is a UI-only
-   placeholder for now — it behaves exactly like Empty until bot logic
-   exists in a later update). At least one seat must be 'player' to
-   proceed. Confirm Seats hands the confirmed, seat-ordered player seat
-   list to Game.playerSeats — everything downstream (betting, dealing,
-   turn order) treats each occupied seat as its own hand, reusing the same
-   Game.hands / activeHandIndex / nextHandOrDealer() rotation already used
-   for split hands.
+   TABLE SEATS — 5 seat positions decided FRESH every betting round by
+   interacting directly with the table (no separate pre-game "choose your
+   seats" screen): drag a chip from the rack onto a seat to bet there as
+   the player (see ChipDrag below); tap an empty seat to toggle it Bot,
+   tap again for Empty. A seat with a player chip on it can't be toggled
+   to Bot (tapBot() below is a no-op there) — dragging a chip is the ONLY
+   way a seat becomes 'player'. Everything downstream (dealing, bot turns,
+   settlement) treats each occupied seat exactly like the existing
+   split-hand rotation already does — see Flow.deal()/nextHandOrDealer().
    --------------------------------------------------------------------------- */
-const SeatSelect = {
-  cycle(seat){
-    const order = ['empty', 'player', 'bot'];
-    Game.seats[seat] = order[(order.indexOf(Game.seats[seat]) + 1) % order.length];
-    this.render();
-  },
-  render(){
-    const row = document.getElementById('seatRow');
-    row.innerHTML = '';
-    Game.seats.forEach((state, seat) => {
-      const btn = document.createElement('button');
-      btn.className = 'seat-btn state-' + state;
-      const label = state === 'player' ? 'You' : (state === 'bot' ? 'Bot' : 'Empty');
-      btn.innerHTML = `<span class="seat-num">${seat + 1}</span><span class="seat-state">${label}</span>`;
-      btn.title = state === 'bot' ? 'Bot seats are a placeholder for now — coming in a later update' : '';
-      btn.addEventListener('click', () => this.cycle(seat));
-      row.appendChild(btn);
-    });
-    document.getElementById('confirmSeatsBtn').disabled = !Game.seats.some(s => s === 'player');
-  },
-  // Locks in the current seat configuration and proceeds to the existing
-  // betting/table screen. Always starts every seat's bet fresh at $0 (no
-  // carry-forward across a seat reconfiguration, to avoid pre-filling a
-  // seat with a stale amount from a completely different table layout).
-  confirm(){
-    Game.playerSeats = Game.seats
-      .map((s, i) => (s === 'player' ? i : null))
-      .filter(i => i !== null);
-    if (!Game.playerSeats.length) return;
-    Game.activeBetSeat = Game.playerSeats[0];
-    Game.seatBets = {};
-    Game.pendingBet = 0;
-    Game.betChips = [];
-    Game.phase = 'betting';
-    document.getElementById('seatScreen').classList.add('hidden');
-    document.getElementById('tableWrap').classList.remove('hidden');
+const TableSeats = {
+  // Tapping/clicking a seat's drop zone: only meaningful when that seat
+  // has no player chip on it (a funded seat ignores taps — clear it first
+  // via its ✕ if you want to hand it to a bot instead).
+  tapBot(seat){
+    if (Game.phase !== 'betting' || Game.seatChips[seat].length > 0) return;
+    Game.seats[seat] = (Game.seats[seat] === 'bot') ? 'empty' : 'bot';
     Render.renderAll();
+  },
+  // The seat's own ✕ — removes every chip dragged onto it and returns it
+  // to Empty, consistent with the app's existing "Clear Bet" semantics
+  // (a full clear, not a one-chip-at-a-time undo).
+  clearSeat(seat){
+    if (Game.phase !== 'betting') return;
+    Game.seatChips[seat] = [];
+    Game.seats[seat] = 'empty';
+    Game.recomputePlayerSeats();
+    Render.renderAll();
+  },
+  // The global "Clear All" button — resets every seat (player chips AND
+  // bot toggles) back to Empty in one action.
+  clearAll(){
+    if (Game.phase !== 'betting') return;
+    Game.seats = ['empty', 'empty', 'empty', 'empty', 'empty'];
+    Game.seatChips = [[], [], [], [], []];
+    Game.recomputePlayerSeats();
+    Render.renderAll();
+  },
+  // Called by ChipDrag when a dragged chip is dropped on this seat.
+  // Silently rejects (no partial bet, no error) a drop that would commit
+  // more than the player's own bankroll across ALL seats combined.
+  dropChip(seat, value){
+    if (Game.phase !== 'betting') return false;
+    const committed = Game.seats.reduce((sum, _, i) => sum + Game.seatBetAmount(i), 0);
+    if (committed + value > Game.bankroll) return false;
+    Game.seatChips[seat].push(value);
+    Game.seats[seat] = 'player'; // a player chip always claims the seat, even one that was 'bot'
+    Game.recomputePlayerSeats();
+    Render.renderAll();
+    return true;
+  },
+  // Fresh table, every visit — every seat back to Empty with no chips.
+  resetAll(){
+    Game.seats = ['empty', 'empty', 'empty', 'empty', 'empty'];
+    Game.seatChips = [[], [], [], [], []];
+    Game.playerSeats = [];
+  }
+};
+
+/* ---------------------------------------------------------------------------
+   CHIP DRAG — pointer-events-based drag-and-drop (unified mouse + touch,
+   no native HTML5 DnD, which has poor/inconsistent touch support) from a
+   chip-rack button onto a seat's drop zone. A plain tap/click on a chip
+   (pointerdown immediately followed by pointerup at ~the same spot) simply
+   never lands on a seat, so nothing happens — betting is drag-only, by
+   design, never tap-to-bet.
+   --------------------------------------------------------------------------- */
+const ChipDrag = {
+  active: null, // {value} while a drag is in progress
+  ghost: null,
+
+  init(){
+    this.ghost = document.getElementById('chipDragGhost');
+    document.addEventListener('pointermove', (e) => this.onMove(e));
+    document.addEventListener('pointerup', (e) => this.onUp(e));
+    document.addEventListener('pointercancel', () => this.cancel());
+  },
+  startFromRack(value, e){
+    if (Game.phase !== 'betting') return;
+    e.preventDefault();
+    this.active = { value };
+    this.ghost.innerHTML = chipSVG(value);
+    this.ghost.classList.remove('hidden');
+    this.positionGhost(e.clientX, e.clientY);
+  },
+  onMove(e){
+    if (!this.active) return;
+    this.positionGhost(e.clientX, e.clientY);
+    const seat = this.seatAt(e.clientX, e.clientY);
+    this.clearSeatHighlights();
+    if (seat !== null) document.getElementById('seatZone' + seat).classList.add('drag-over');
+  },
+  onUp(e){
+    if (!this.active) return;
+    const seat = this.seatAt(e.clientX, e.clientY);
+    const value = this.active.value;
+    this.cancel(); // always reset drag UI first, THEN commit — no re-entrancy window
+    if (seat !== null) TableSeats.dropChip(seat, value);
+  },
+  cancel(){
+    this.active = null;
+    this.ghost.classList.add('hidden');
+    this.clearSeatHighlights();
+  },
+  positionGhost(x, y){
+    this.ghost.style.left = x + 'px';
+    this.ghost.style.top = y + 'px';
+  },
+  // pointer-events:none on the ghost (see CSS) already excludes it from
+  // hit-testing, so whatever's directly under the pointer is a real drop
+  // target candidate.
+  seatAt(x, y){
+    const el = document.elementFromPoint(x, y);
+    const zone = el && el.closest('.seat-drop-zone');
+    return zone ? Number(zone.dataset.seat) : null;
+  },
+  clearSeatHighlights(){
+    document.querySelectorAll('.seat-drop-zone.drag-over').forEach(el => el.classList.remove('drag-over'));
   }
 };
 
@@ -2970,52 +2900,6 @@ const CountTraining = {
       submitBtn.addEventListener('click', onSubmit);
       continueBtn.addEventListener('click', finish);
     });
-  }
-};
-
-/* ---------------------------------------------------------------------------
-   AUTO DEAL — when enabled, automatically re-bets the exact amount of the
-   PREVIOUS hand (not the Suggest Bet recommendation) and deals the next
-   hand as soon as the current one is fully resolved. Persists on/off across
-   hands until the player turns it off.
-   --------------------------------------------------------------------------- */
-const AutoDeal = {
-  enabled: false,
-  trigger(){
-    // Read the checkbox's live checked state directly (not just the cached
-    // `enabled` flag) so a toggle-off any time during the previous hand —
-    // now that the control is always visible/clickable, not just during
-    // betting — is guaranteed to be respected here, however recently it
-    // happened.
-    this.enabled = document.getElementById('autoDealToggle').checked;
-    if (!this.enabled || Game.phase !== 'betting') return;
-    // Game.lastBet is a single number — it can only ever represent "the"
-    // bet for exactly one occupied seat, so Auto Deal only fires for a
-    // single-seat round. With multiple seats, each needs its own bet
-    // placed independently every round; nothing to safely auto-repeat.
-    if (Game.playerSeats.length !== 1) return;
-    if (!Game.lastBet){ return; } // nothing to repeat yet
-    let amount = Game.lastBet;
-    let note = '';
-    if (amount > Game.bankroll || amount <= 0){
-      // Fall back to the table minimum, or the max the bankroll allows if
-      // even that's unaffordable — whichever is lower.
-      amount = Math.min(TABLE_MIN_BET, Game.bankroll);
-      note = `Bankroll too low to repeat the $${Game.lastBet} bet — using $${amount} instead.`;
-    }
-    if (amount <= 0){
-      // Can't place any bet at all; stop auto-dealing rather than looping forever.
-      this.enabled = false;
-      document.getElementById('autoDealToggle').checked = false;
-      return;
-    }
-    Game.pendingBet = amount;
-    Game.betChips = [amount];
-    if (note){
-      BetSuggestion.show(note, true);
-    }
-    Render.renderAll();
-    Flow.deal();
   }
 };
 
@@ -3236,30 +3120,39 @@ const Advisor = {
    UI wiring
    --------------------------------------------------------------------------- */
 const UI = {
-  addChip(v){ Flow.startBet(v); },
   init(){
     Render.renderChipRack();
-    // Home screen: "Play at the Table" goes to seat selection first (not
-    // straight to the table). "Count Training" enters the separate
-    // auto-looping solo mode. The 🏠 Home button (always in the topbar)
-    // does a full clean reset via Flow.goHome() before showing the home
-    // screen again — from there, "Play at the Table" naturally leads back
-    // through seat selection, which doubles as this app's "change seats"
-    // path (bankroll/stats are untouched by goHome(), only the
+    ChipDrag.init();
+    // Home screen: "Play at the Table" goes DIRECTLY to the 5-seat table,
+    // already in the betting phase — no separate "choose your seats"
+    // screen; seats are decided fresh every round right on the table
+    // itself (drag chips / tap for Bot). "Count Training" enters the
+    // separate auto-looping solo mode. The 🏠 Home button (always in the
+    // topbar) does a full clean reset via Flow.goHome() before showing the
+    // home screen again (bankroll/stats are untouched, only the
     // in-progress hand/round — and Count Training's loop, if it was
-    // running — is reset/stopped).
+    // running — is reset/stopped); from there, "Play at the Table" always
+    // starts every seat fresh at Empty.
     document.getElementById('playTableBtn').addEventListener('click', () => {
       document.getElementById('homeScreen').classList.add('hidden');
-      SeatSelect.render();
-      document.getElementById('seatScreen').classList.remove('hidden');
+      TableSeats.resetAll();
+      Game.phase = 'betting';
+      Render.renderAll();
+      document.getElementById('tableWrap').classList.remove('hidden');
     });
     document.getElementById('countTrainingBtn').addEventListener('click', () => CountTraining.enter());
-    document.getElementById('seatBackBtn').addEventListener('click', () => {
-      document.getElementById('seatScreen').classList.add('hidden');
-      document.getElementById('homeScreen').classList.remove('hidden');
-    });
-    document.getElementById('confirmSeatsBtn').addEventListener('click', () => SeatSelect.confirm());
     document.getElementById('homeBtn').addEventListener('click', () => Flow.goHome());
+    // Each seat's drop zone: tap toggles Bot/Empty (a no-op while it has a
+    // player chip on it — TableSeats.tapBot enforces that); its own ✕
+    // clears whatever's on it. Wired once per seat here rather than
+    // rebuilt every render, so these stay stable drag-drop targets.
+    for (let seat = 0; seat < 5; seat++){
+      document.getElementById('seatZone' + seat).addEventListener('click', () => TableSeats.tapBot(seat));
+      document.getElementById('seatClear' + seat).addEventListener('click', (e) => {
+        e.stopPropagation(); // don't also trigger the zone's own tap-to-Bot handler
+        TableSeats.clearSeat(seat);
+      });
+    }
     // Count Training quiz's +/- stepper — purely stateless (always just
     // nudges the input value), so wired once here rather than re-armed
     // per quiz round like the quiz's own submit/continue listeners.
@@ -3271,13 +3164,8 @@ const UI = {
       const input = document.getElementById('quizInput');
       input.value = (Math.round(Number(input.value)) || 0) + 1;
     });
-    document.getElementById('clearBetBtn').addEventListener('click', () => Flow.clearBet());
-    document.getElementById('rebetBtn').addEventListener('click', () => Flow.rebet());
+    document.getElementById('clearBetBtn').addEventListener('click', () => TableSeats.clearAll());
     document.getElementById('dealBtn').addEventListener('click', () => { Sound.ensureCtx(); Flow.deal(); });
-    document.getElementById('suggestBetBtn').addEventListener('click', () => Flow.suggestBet());
-    document.getElementById('autoDealToggle').addEventListener('change', (e) => {
-      AutoDeal.enabled = e.target.checked;
-    });
     document.getElementById('insYesBtn').addEventListener('click', () => Flow.insuranceDecision(true));
     document.getElementById('insNoBtn').addEventListener('click', () => Flow.insuranceDecision(false));
     document.querySelectorAll('#actionRow [data-action]').forEach(btn => {
@@ -3360,7 +3248,8 @@ const UI = {
       Game.shoe = new Shoe(Rules);
       Game.shoe.shuffle();
       Game.bankroll = Rules.startBankroll;
-      Game.hands = []; Game.pendingBet = 0; Game.phase = 'betting';
+      Game.hands = []; Game.phase = 'betting';
+      TableSeats.resetAll();
       Game.dealerCards = [];
       Strategy.table = null;
       settingsModal.classList.add('hidden');
