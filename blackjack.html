@@ -163,12 +163,11 @@ body::before{
 .result-banner.lose{color:var(--lose);}
 .result-banner.push{color:var(--push);}
 
-.player-hand-row{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;flex-wrap:wrap;}
-.player-hand-row .hand-groups{width:auto;flex:0 1 auto;}
-/* Compact hint controls, anchored beside the player's hand rather than a
-   far screen edge — small "secondary utility" circular buttons, not
-   primary action buttons. */
-.hint-cluster{display:flex;flex-direction:column;gap:6px;flex:0 0 auto;}
+/* Compact hint controls — small "secondary utility" circular buttons, not
+   primary action buttons. Overlaid at the top of .player-zone (which is
+   already position:relative via .zone) instead of flowed beside a single
+   hand, since a seated round can have a hand at any of 5 positions. */
+.hint-cluster{position:absolute;top:16px;right:6px;display:flex;flex-direction:column;gap:6px;}
 .hint-btn{
   width:32px;height:32px;border-radius:50%;padding:0;
   display:flex;align-items:center;justify-content:center;
@@ -197,28 +196,34 @@ body::before{
 .chip-stack-el{position:absolute;left:50%;top:50%;}
 
 /* ============================================================
-   TABLE SEATS — 5 betting positions in a semicircular arc facing the
-   dealer (a real casino table's shape): the center seat sits closest to
-   the viewer, the two end seats curve back toward the dealer. Positioned
-   with plain nth-child left/bottom offsets (5 fixed seats, no need for
-   JS-computed geometry) rather than absolute-positioning math, so it's
-   cheap and predictable at every viewport size. Shown only during the
-   betting phase (Render.renderAll toggles #seatArc/.player-zone).
+   TABLE SEATS — 5 positions in a semicircular arc facing the dealer (a
+   real casino table's shape): the center seat sits closest to the viewer,
+   the two end seats curve back toward the dealer. Every element anchored
+   to a seat (the pre-deal betting circle in .seat-arc AND the dealt hand
+   once cards are out, in .seat-hand-arc) carries data-seat-pos="0".."4"
+   and shares the SAME [data-seat-pos] horizontal (left) rule below — one
+   set of positions, reused by both layers, so a hand always lands at the
+   same horizontal spot its bet was placed at rather than a separate
+   centered layout that ignores seat index.
    ============================================================ */
+/* calc()'d with a fixed px floor/ceiling (not plain 6%/94%) so the outer two
+   seats — plus their clear-x button, which overhangs further right than the
+   circle itself — never clip past the felt's edge on a narrow phone, where
+   6% of the available width is smaller than half a seat circle. */
+[data-seat-pos="0"]{left:max(6%, 40px);}
+[data-seat-pos="1"]{left:27%;}
+[data-seat-pos="2"]{left:50%;}
+[data-seat-pos="3"]{left:73%;}
+[data-seat-pos="4"]{left:min(94%, calc(100% - 40px));}
+
 .seat-arc{position:relative;width:100%;height:132px;flex:0 0 auto;}
 .seat-slot{
   position:absolute;transform:translateX(-50%);
   display:flex;flex-direction:column;align-items:center;gap:2px;
 }
-/* calc()'d with a fixed px floor/ceiling (not plain 6%/94%) so the outer two
-   seats — plus their clear-x button, which overhangs further right than the
-   circle itself — never clip past the felt's edge on a narrow phone, where
-   6% of the available width is smaller than half a seat circle. */
-.seat-arc .seat-slot:nth-child(1){left:max(6%, 40px);bottom:70px;}
-.seat-arc .seat-slot:nth-child(2){left:27%;bottom:22px;}
-.seat-arc .seat-slot:nth-child(3){left:50%;bottom:0;}
-.seat-arc .seat-slot:nth-child(4){left:73%;bottom:22px;}
-.seat-arc .seat-slot:nth-child(5){left:min(94%, calc(100% - 40px));bottom:70px;}
+.seat-arc [data-seat-pos="0"],.seat-arc [data-seat-pos="4"]{bottom:70px;}
+.seat-arc [data-seat-pos="1"],.seat-arc [data-seat-pos="3"]{bottom:22px;}
+.seat-arc [data-seat-pos="2"]{bottom:0;}
 /* Sized generously (58px) specifically so both the chip drag-and-drop and
    the tap-to-toggle-Bot gesture stay comfortable touch targets on a small
    screen, per the "drag-and-drop must remain usable on mobile" requirement. */
@@ -241,18 +246,32 @@ body::before{
   background:rgba(0,0,0,.75);border:1px solid var(--gold-dim);color:var(--gold-light);
   font-size:.62rem;line-height:1;cursor:pointer;
 }
+/* Dealt hands, positioned once cards are out — same [data-seat-pos] left
+   anchors as .seat-arc above, bottom-anchored within its own (explicitly
+   heighted, since absolutely-positioned children can't size their parent)
+   box instead of the curved per-seat bottom offsets, since dealt hands sit
+   in a flat row rather than the arc's fanned curve. An unoccupied seat this
+   round simply has no column rendered at its position — occupied seats
+   never re-flow to fill the gap, since each is independently anchored. */
+.seat-hand-arc{position:relative;width:100%;height:130px;flex:0 0 auto;}
+.seat-hand-col{position:absolute;bottom:0;transform:translateX(-50%);display:flex;align-items:flex-end;gap:8px;}
 @media (max-height:720px){
   .seat-arc{height:104px;}
-  .seat-arc .seat-slot:nth-child(1),.seat-arc .seat-slot:nth-child(5){bottom:56px;}
-  .seat-arc .seat-slot:nth-child(2),.seat-arc .seat-slot:nth-child(4){bottom:18px;}
+  .seat-hand-arc{height:112px;}
+  .seat-arc [data-seat-pos="0"],.seat-arc [data-seat-pos="4"]{bottom:56px;}
+  .seat-arc [data-seat-pos="1"],.seat-arc [data-seat-pos="3"]{bottom:18px;}
+}
+@media (max-height:620px){
+  .seat-hand-arc{height:98px;}
 }
 @media (max-width:480px){
   .seat-arc{height:92px;}
+  .seat-hand-arc{height:106px;}
   .seat-drop-zone{width:46px;height:46px;}
   .seat-chip-stack-el{width:20px;height:20px;}
   .seat-bet-total{font-size:.62rem;}
-  .seat-arc .seat-slot:nth-child(1),.seat-arc .seat-slot:nth-child(5){bottom:50px;}
-  .seat-arc .seat-slot:nth-child(2),.seat-arc .seat-slot:nth-child(4){bottom:16px;}
+  .seat-arc [data-seat-pos="0"],.seat-arc [data-seat-pos="4"]{bottom:50px;}
+  .seat-arc [data-seat-pos="1"],.seat-arc [data-seat-pos="3"]{bottom:16px;}
 }
 
 /* Floating chip that follows the pointer during a drag (see ChipDrag) —
@@ -593,26 +612,35 @@ body::before{
 
     <div class="zone player-zone">
       <div class="zone-label">Player</div>
-      <div class="player-hand-row">
-        <div class="hand-groups" id="handGroups"></div>
-        <!-- Compact hint cluster, anchored next to the player's hand (not a
-             far-screen-edge control), visible whenever a hand is active.
-             The two controls are deliberately independent:
-               - revealBtn ("💡"): lightweight — ONLY blinks the recommended
-                 action button. No panel.
-               - showOddsBtn ("📊"): opens/refreshes the full odds panel
-                 (also blinks the same button, since the panel's own best-row
-                 highlight is driven by the same data).
-             Both recompute fresh from the current hand on every click. -->
-        <div class="hint-cluster">
-          <button class="hint-btn hidden" id="revealBtn" title="Blink the recommended move">💡</button>
-          <button class="hint-btn hidden" id="showOddsBtn" title="Show full odds &amp; explanation">📊</button>
-        </div>
+      <!-- Legacy centered single-hand row — used only when hands have no
+           seat (Count Training's solo hand). -->
+      <div class="hand-groups" id="handGroups"></div>
+      <!-- Seated multi-hand layout: one absolutely-positioned column per
+           occupied seat, anchored at that seat's own [data-seat-pos] left
+           value (shared with .seat-arc below) so a hand lands at the same
+           horizontal spot its bet was placed at, never a centered re-flow.
+           Populated by Render.renderHands(). -->
+      <div class="seat-hand-arc" id="seatHandArc"></div>
+      <!-- Compact hint cluster, overlaid near the top of the player zone
+           (not a far-screen-edge control) rather than flowed beside a
+           specific hand, since with 5 possible seats there's no single
+           fixed "beside" position any more. Visible whenever a hand is
+           active. The two controls are deliberately independent:
+             - revealBtn ("💡"): lightweight — ONLY blinks the recommended
+               action button. No panel.
+             - showOddsBtn ("📊"): opens/refreshes the full odds panel
+               (also blinks the same button, since the panel's own best-row
+               highlight is driven by the same data).
+           Both recompute fresh from the current hand on every click. -->
+      <div class="hint-cluster">
+        <button class="hint-btn hidden" id="revealBtn" title="Blink the recommended move">💡</button>
+        <button class="hint-btn hidden" id="showOddsBtn" title="Show full odds &amp; explanation">📊</button>
       </div>
     </div>
 
     <!-- 5 table seats in a semicircular arc facing the dealer (positioned
-         via nth-child on .seat-slot — see .seat-arc CSS), shown only
+         via the shared [data-seat-pos] rule — see .seat-arc CSS, also
+         reused by .seat-hand-arc above once cards are dealt), shown only
          during the betting phase. Every round, each seat is decided fresh
          by interacting with it directly: drag a chip from the rack below
          (ChipDrag) onto its drop zone to bet there as the player; tap the
@@ -620,35 +648,35 @@ body::before{
          Bot/Empty (TableSeats.tapBot); its own ✕ (TableSeats.clearSeat)
          removes a placed bet. -->
     <div class="seat-arc" id="seatArc">
-      <div class="seat-slot">
+      <div class="seat-slot" data-seat-pos="0">
         <div class="seat-drop-zone" id="seatZone0" data-seat="0">
           <div class="seat-chips-in-play" id="seatChips0"></div>
           <div class="seat-bet-total" id="seatTotal0">Empty</div>
         </div>
         <button class="seat-clear-btn hidden" id="seatClear0" title="Clear this seat">✕</button>
       </div>
-      <div class="seat-slot">
+      <div class="seat-slot" data-seat-pos="1">
         <div class="seat-drop-zone" id="seatZone1" data-seat="1">
           <div class="seat-chips-in-play" id="seatChips1"></div>
           <div class="seat-bet-total" id="seatTotal1">Empty</div>
         </div>
         <button class="seat-clear-btn hidden" id="seatClear1" title="Clear this seat">✕</button>
       </div>
-      <div class="seat-slot">
+      <div class="seat-slot" data-seat-pos="2">
         <div class="seat-drop-zone" id="seatZone2" data-seat="2">
           <div class="seat-chips-in-play" id="seatChips2"></div>
           <div class="seat-bet-total" id="seatTotal2">Empty</div>
         </div>
         <button class="seat-clear-btn hidden" id="seatClear2" title="Clear this seat">✕</button>
       </div>
-      <div class="seat-slot">
+      <div class="seat-slot" data-seat-pos="3">
         <div class="seat-drop-zone" id="seatZone3" data-seat="3">
           <div class="seat-chips-in-play" id="seatChips3"></div>
           <div class="seat-bet-total" id="seatTotal3">Empty</div>
         </div>
         <button class="seat-clear-btn hidden" id="seatClear3" title="Clear this seat">✕</button>
       </div>
-      <div class="seat-slot">
+      <div class="seat-slot" data-seat-pos="4">
         <div class="seat-drop-zone" id="seatZone4" data-seat="4">
           <div class="seat-chips-in-play" id="seatChips4"></div>
           <div class="seat-bet-total" id="seatTotal4">Empty</div>
@@ -1894,51 +1922,77 @@ const Render = {
       totalEl.textContent = ' ';
     }
   },
+  // Builds one .hand-group element (tag/cards/total/active-highlight) for
+  // a single hand — the visuals are unchanged from before seats existed;
+  // only WHERE the returned element ends up gets decided by the caller.
+  buildHandGroup(h, idx, anyBotsThisRound){
+    const g = document.createElement('div');
+    g.className = 'hand-group';
+    if (idx === Game.activeHandIndex && Game.phase === 'player-turn') g.classList.add('is-active');
+    if (Game.hands.length > 1){
+      const tag = document.createElement('div');
+      tag.className = 'hand-tag';
+      // "Bot N" for a bot's own hand (numbered by bot seat order, not
+      // array position, so it stays stable across that bot's own
+      // splits); "Seat N" for the player's hand whenever more than one
+      // table seat is in play this round — either multiple player seats,
+      // or any bots sharing the table — so it's clear whose hand is
+      // whose; otherwise the original "Hand N" (a single occupied seat
+      // that's been split, no bots at the table — unchanged from before
+      // seats existed).
+      tag.textContent = h.botNumber != null
+        ? 'Bot ' + h.botNumber
+        : (Game.playerSeats.length > 1 || anyBotsThisRound) && h.seat != null
+          ? 'Seat ' + (h.seat + 1)
+          : 'Hand ' + (idx + 1);
+      g.appendChild(tag);
+    }
+    const cardsEl = document.createElement('div');
+    cardsEl.className = 'cards';
+    h.cards.forEach((c,i) => cardsEl.appendChild(this.cardEl(c, false, i)));
+    g.appendChild(cardsEl);
+    const totalEl = document.createElement('div');
+    totalEl.className = 'hand-total';
+    let label = Rules.hideTotals ? '•' : HandUtil.display(h.cards);
+    if (h.status === 'bust') label += ' — BUST';
+    else if (h.status === 'blackjack') label = 'BLACKJACK!';
+    else if (h.status === 'surrendered') label += ' — SURRENDERED';
+    else if (h.status === 'doubled') label += ' (doubled)';
+    else if (h.status === 'pending-split') label += ' — waiting…';
+    // No bet to show in Count Training — it has no bankroll/betting at all.
+    totalEl.textContent = Game.mode === 'countTraining' ? label : `$${h.bet} · ${label}`;
+    g.appendChild(totalEl);
+    if (h._fx === 'win') g.classList.add('is-win');
+    if (h._fx === 'bust') g.classList.add('is-bust');
+    return g;
+  },
+  // Dealt hands are anchored at their SEAT's position (the same
+  // [data-seat-pos] arc used by the pre-deal betting circles), grouped by
+  // seat so a split pair stays together at its seat — never a centered
+  // row that ignores seat index. The legacy centered #handGroups row is
+  // still used for hands with no seat at all (Count Training's solo hand).
   renderHands(){
-    const wrap = document.getElementById('handGroups');
-    wrap.innerHTML = '';
-    Game.hands.forEach((h, idx) => {
-      const g = document.createElement('div');
-      g.className = 'hand-group';
-      if (idx === Game.activeHandIndex && Game.phase === 'player-turn') g.classList.add('is-active');
-      if (Game.hands.length > 1){
-        const tag = document.createElement('div');
-        tag.className = 'hand-tag';
-        // "Bot N" for a bot's own hand (numbered by bot seat order, not
-        // array position, so it stays stable across that bot's own
-        // splits); "Seat N" for the player's hand whenever more than one
-        // table seat is in play this round — either multiple player seats,
-        // or any bots sharing the table — so it's clear whose hand is
-        // whose; otherwise the original "Hand N" (a single occupied seat
-        // that's been split, no bots at the table — unchanged from before
-        // seats existed).
-        const anyBotsThisRound = Game.hands.some(hh => hh.botNumber != null);
-        tag.textContent = h.botNumber != null
-          ? 'Bot ' + h.botNumber
-          : (Game.playerSeats.length > 1 || anyBotsThisRound) && h.seat != null
-            ? 'Seat ' + (h.seat + 1)
-            : 'Hand ' + (idx + 1);
-        g.appendChild(tag);
-      }
-      const cardsEl = document.createElement('div');
-      cardsEl.className = 'cards';
-      h.cards.forEach((c,i) => cardsEl.appendChild(this.cardEl(c, false, i)));
-      g.appendChild(cardsEl);
-      const totalEl = document.createElement('div');
-      totalEl.className = 'hand-total';
-      let label = Rules.hideTotals ? '•' : HandUtil.display(h.cards);
-      if (h.status === 'bust') label += ' — BUST';
-      else if (h.status === 'blackjack') label = 'BLACKJACK!';
-      else if (h.status === 'surrendered') label += ' — SURRENDERED';
-      else if (h.status === 'doubled') label += ' (doubled)';
-      else if (h.status === 'pending-split') label += ' — waiting…';
-      // No bet to show in Count Training — it has no bankroll/betting at all.
-      totalEl.textContent = Game.mode === 'countTraining' ? label : `$${h.bet} · ${label}`;
-      g.appendChild(totalEl);
-      if (h._fx === 'win') g.classList.add('is-win');
-      if (h._fx === 'bust') g.classList.add('is-bust');
-      wrap.appendChild(g);
-    });
+    const legacyWrap = document.getElementById('handGroups');
+    const seatWrap = document.getElementById('seatHandArc');
+    legacyWrap.innerHTML = '';
+    seatWrap.innerHTML = '';
+    const anyBotsThisRound = Game.hands.some(hh => hh.botNumber != null);
+    const seated = Game.hands.some(h => h.seat != null);
+    legacyWrap.classList.toggle('hidden', seated);
+    seatWrap.classList.toggle('hidden', !seated);
+    if (!seated){
+      Game.hands.forEach((h, idx) => legacyWrap.appendChild(this.buildHandGroup(h, idx, anyBotsThisRound)));
+      return;
+    }
+    for (let seat = 0; seat < 5; seat++){
+      const seatHands = Game.hands.filter(h => h.seat === seat);
+      if (!seatHands.length) continue;
+      const col = document.createElement('div');
+      col.className = 'seat-hand-col';
+      col.dataset.seatPos = seat;
+      seatHands.forEach(h => col.appendChild(this.buildHandGroup(h, Game.hands.indexOf(h), anyBotsThisRound)));
+      seatWrap.appendChild(col);
+    }
   },
   renderShoe(){
     document.getElementById('shoeCountTxt').textContent = `${Game.shoe.remainingCount()} cards left`;
@@ -2053,11 +2107,15 @@ const Render = {
     document.getElementById('seatArc').style.display = (Game.phase === 'betting') ? 'block' : 'none';
     // Count Training's own hand lives in this same .player-zone/#handGroups
     // (see CountTraining.playHand) but never sets Game.phase away from
-    // 'betting' at all, so it's shown there unconditionally too — the
-    // betting-phase-only hiding is purely a normal-mode "nothing dealt yet"
-    // optimization, not a rule this mode is subject to.
+    // 'betting' at all, so it's shown there unconditionally too. A round
+    // that just settled is ALSO still 'betting' (finishRound() returns to
+    // it immediately) but its hands stay in Game.hands until the next
+    // deal() overwrites them — see finishRound() — so cards/results stay
+    // on the table, visible alongside the next round's bet circles, right
+    // up until Deal is pressed again; only a truly fresh "nothing dealt
+    // yet" betting phase hides this zone.
     document.querySelector('.player-zone').style.display =
-      (Game.mode === 'countTraining' || Game.phase !== 'betting') ? 'flex' : 'none';
+      (Game.mode === 'countTraining' || Game.phase !== 'betting' || Game.hands.length > 0) ? 'flex' : 'none';
     document.getElementById('actionRow').style.display = (Game.phase === 'player-turn') ? 'flex' : 'none';
   }
 };
@@ -2540,10 +2598,11 @@ const Flow = {
   },
   finishRound(){
     Game.phase = 'betting';
-    // Every seat goes back to Empty for the next round — seat/bet
-    // decisions are made FRESH each round by design (drag chips, tap for
-    // Bot), never carried forward from the previous one.
-    TableSeats.resetAll();
+    // Seats/chips and the just-finished hands are deliberately left as-is:
+    // each seat's bet automatically proposes the same bet again next round
+    // (drag/tap still free to change it before the next Deal), and the
+    // settled cards/result stay on the table until deal() overwrites
+    // Game.hands at the moment a new round actually starts dealing.
     const epoch = Game.epoch; // see Game.epoch — abandoned via goHome()
     setTimeout(() => {
       if (epoch !== Game.epoch) return;
