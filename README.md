@@ -34,6 +34,22 @@ This project's decision engine does not use a lookup table. For any given hand, 
 - Web Audio API for procedurally generated sound effects
 - Service Worker (`sw.js`) + Web App Manifest (`manifest.json`) for offline support and installability
 
+## Performance
+
+Measured in headless Chrome with DevTools CPU throttling at 4x (a rough stand-in for a mid-range phone), with 3 bot seats and 2 player seats. Chrome's throttling does not slow Web Workers, so engine timings were taken by running the same engine on the throttled main thread.
+
+| | Before | Now |
+|---|---|---|
+| Exact-EV recommendation, cold worst case (3,3 v 2) | 6.6 s, on the main thread | ~1.0–1.4 s, in a background worker |
+| Recommendation during normal play (p95) | 2.4 s | 76–150 ms |
+| EV memo after 30 hands / JS heap | 1.9M entries / 662 MB | ~14k entries / ~8 MB |
+| Full table re-render (median) | 23 ms | 3–4 ms |
+| Worst frame gap while dealing | 550 ms | 67–183 ms (layout/paint, not script) |
+
+What changed: the EV engine runs in an inline Web Worker (still one HTML file, works offline), its memo is cleared every deal and capped, its keys are exact integers instead of strings, the dealer distribution is cached per shoe composition, the table reuses DOM elements instead of rebuilding them, and audio setup happens on a tap instead of mid-animation. Recommendations are bit-for-bit identical to before.
+
+**Conclusion: stay on the web stack.** The worst cases left are the first decision on small pairs and soft hands, and they no longer freeze the table because they run off the main thread. Porting only the EV engine to WebAssembly was estimated at 3–6x faster, still likely above 100 ms at 4x. Flutter or native Swift would mean rewriting the whole app and giving up the single offline web page.
+
 ## Running locally
 
 No build step and nothing to install. Either:

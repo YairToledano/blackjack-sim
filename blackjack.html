@@ -566,6 +566,16 @@ body::before{
   padding:8px 16px;pointer-events:none;opacity:0;transition:opacity .2s ease, transform .2s ease;
 }
 #tableNote.show{opacity:1;transform:translate(-50%,-50%) scale(1);}
+
+/* Containment: a card landing or a hand total changing re-lays out only the
+   felt (or the control strip), never the whole page. The felt already clips
+   its content (overflow:hidden), so paint containment changes nothing visible. */
+.felt{contain:layout paint;}
+.controls,.topbar,.footer-bar{contain:layout;}
+.seat-hand-col,.cards,#dealerCards{contain:layout style;}
+/* Cards and seat circles have fixed CSS sizes, so size containment is safe and
+   keeps each one's inner SVG layout from ever touching its surroundings. */
+.card-slot,.seat-drop-zone{contain:size layout style;}
 #swUpdateToast:hover{background:rgba(212,175,55,.18);}
 </style>
 </head>
@@ -1942,7 +1952,20 @@ const Sound = {
       try { this.ctx = new AC(); } catch (e) { return null; }
     }
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    this.noiseBuffer(this.ctx); // pre-build on the user gesture, not in a landing frame
     return this.ctx;
+  },
+  _noise: null,
+  noiseBuffer(ctx){
+    if (this._noise && this._noise.ctx === ctx) return this._noise.buf;
+    const bufSize = Math.max(1, Math.floor(ctx.sampleRate * 0.07));
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++){
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 2.2);
+    }
+    this._noise = {ctx, buf};
+    return buf;
   },
   playCardLand(){
     if (this.muted) return;
@@ -1950,15 +1973,11 @@ const Sound = {
     if (!ctx) return;
     const now = ctx.currentTime;
 
-    // "snap": a brief burst of filtered noise with a fast exponential decay
-    const bufSize = Math.max(1, Math.floor(ctx.sampleRate * 0.07));
-    const buffer = ctx.createBuffer(1, bufSize, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufSize; i++){
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 2.2);
-    }
+    // "snap": a brief burst of filtered noise with a fast exponential decay.
+    // The noise buffer is synthesized once per AudioContext and reused —
+    // building it inside every landing frame was a measurable hitch.
     const noise = ctx.createBufferSource();
-    noise.buffer = buffer;
+    noise.buffer = this.noiseBuffer(ctx);
     const bandpass = ctx.createBiquadFilter();
     bandpass.type = 'bandpass';
     bandpass.frequency.value = 2600;
@@ -2690,15 +2709,18 @@ const Flow = {
   // action.
   async playBotHand(idx){
     const epoch = Game.epoch;
+    let prefetched = null; // decision already requested for the hand's current state
     for (;;){
       const h = Game.hands[idx];
       if (!h || h.status !== 'active' || Game.phase !== 'player-turn' || Game.activeHandIndex !== idx) return;
       // The decision is computed in the engine worker WHILE the usual
-      // short pause runs, and executes once both are done — so a slow
+      // short pause runs (and, after a hit, while that card is still in
+      // the air — see below), and executes once both are done — so a slow
       // computation never freezes the table, and a fast one still reads
       // as a followable beat.
       const pause = sleep(botDecisionPauseMs());
-      const data = await Advisor.compute();
+      const data = await (prefetched || Advisor.compute());
+      prefetched = null;
       await pause;
       if (epoch !== Game.epoch) return;
       const h2 = Game.hands[idx];
@@ -2718,6 +2740,10 @@ const Flow = {
         return;
       }
       this.action(actionName);
+      // A hit draws its card synchronously and only then starts animating
+      // it, so the NEXT decision can be requested right now — the worker
+      // computes while the card is still flying.
+      if (actionName === 'hit' && h2.status === 'active') prefetched = Advisor.compute();
       // stand/double/surrender/a busting hit all call nextHandOrDealer()
       // internally, which is what actually moves play on — nothing left
       // for this loop to do. Only a non-bust hit leaves THIS hand active
