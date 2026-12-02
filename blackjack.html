@@ -556,6 +556,16 @@ body::before{
   transition:opacity .3s ease, transform .3s ease;
 }
 #swUpdateToast.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto;}
+
+/* Short transient table note ("Not enough chips") — fixed overlay, so it
+   never costs layout space. */
+#tableNote{
+  position:fixed;left:50%;top:38%;z-index:400;transform:translate(-50%,-50%) scale(.94);
+  background:rgba(5,18,12,.94);border:1px solid var(--lose);border-radius:12px;
+  color:#ffd6d6;font-family:var(--sans);font-size:.82rem;font-weight:600;
+  padding:8px 16px;pointer-events:none;opacity:0;transition:opacity .2s ease, transform .2s ease;
+}
+#tableNote.show{opacity:1;transform:translate(-50%,-50%) scale(1);}
 #swUpdateToast:hover{background:rgba(212,175,55,.18);}
 </style>
 </head>
@@ -718,6 +728,21 @@ body::before{
      chip rack to a seat (ChipDrag) — pointer-events:none so it never
      interferes with detecting which seat is underneath it. -->
 <div id="chipDragGhost" class="hidden"></div>
+<div id="tableNote" role="status" aria-live="polite"></div>
+
+<!-- OUT OF CHIPS — shown after settlement when the bankroll can no longer
+     cover the table minimum. Rebuy resets the bankroll only (stats and the
+     current shoe are kept). -->
+<div class="modal-overlay hidden" id="outOfChipsModal">
+  <div class="modal">
+    <h2>Out of chips</h2>
+    <p>Your bankroll is below the $<span id="oocMin">5</span> table minimum. Practice chips only &mdash; no real money.</p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="oocHomeBtn">Home</button>
+      <button class="btn primary" id="oocRebuyBtn">Rebuy</button>
+    </div>
+  </div>
+</div>
 
 <!-- The odds/probability side panel itself stays a fixed overlay (never
      part of page flow, so opening it can never cause the page to need
@@ -2102,6 +2127,7 @@ const Render = {
     dealBtn.disabled = !(Game.phase === 'betting' && Game.hasAnyConfiguredSeat());
     document.getElementById('clearBetBtn').disabled = !(Game.phase === 'betting' && Game.hasAnyConfiguredSeat());
     document.getElementById('insuranceBox').classList.toggle('hidden', Game.phase !== 'insurance');
+    if (Game.phase === 'insurance') document.getElementById('insYesBtn').disabled = Game.bankroll < Flow.insuranceCost();
     document.getElementById('betRow').style.display = (Game.phase === 'betting') ? 'flex' : 'none';
     document.getElementById('chipRack').style.display = (Game.phase === 'betting') ? 'flex' : 'none';
     document.getElementById('seatArc').style.display = (Game.phase === 'betting') ? 'block' : 'none';
@@ -2153,10 +2179,13 @@ Game.legalActions = function(){
   const h = this.hands[this.activeHandIndex];
   if (!h || h.status !== 'active') return {};
   const legal = {hit:true, stand:true, double:false, split:false, surrender:false};
-  if (h.cards.length === 2 && this.bankroll >= h.bet){
+  // A bot's bets never touch the player's bankroll, so the player's chip
+  // count must not limit what a bot may do either.
+  const canFund = Flow.isBotHand(h) || this.bankroll >= h.bet;
+  if (h.cards.length === 2 && canFund){
     legal.double = !(h.fromSplit && !Rules.das);
   }
-  if (h.cards.length === 2 && HandUtil.isPairEligible(h.cards) && this.hands.length < 4 && this.bankroll >= h.bet){
+  if (h.cards.length === 2 && HandUtil.isPairEligible(h.cards) && this.hands.length < 4 && canFund){
     if (!(h.isSplitAces)) legal.split = true; // aces split only once
   }
   // Surrender is only ever about THIS hand's own history (an un-split,
@@ -2204,9 +2233,17 @@ const Flow = {
   // specific hand's bet routes through here instead of `Game.bankroll +=`
   // directly, so a bot hand is a no-op and every other hand (including all
   // of the player's own, split or not) behaves exactly as before.
+  // Returns false (and changes nothing) for a deduction the bankroll can't
+  // cover — every caller that deducts checks this before acting.
   adjustBankrollForHand(h, delta){
-    if (this.isBotHand(h)) return;
+    if (this.isBotHand(h)) return true;
+    if (delta < 0 && Game.bankroll < -delta) return false;
     Game.bankroll += delta;
+    return true;
+  },
+  // Sum of the player's own seat bets during betting.
+  committedBets(){
+    return Game.playerSeats.reduce((s, seat) => s + Game.seatBetAmount(seat), 0);
   },
   // Deals the opening round as a natural, human-paced sequence rather than
   // all at once: one card to each occupied seat in seat order, then the
@@ -2219,6 +2256,7 @@ const Flow = {
   // in the air.
   async deal(){
     if (Game.phase !== 'betting' || !Game.hasAnyConfiguredSeat()) return;
+    if (Game.bankroll < this.committedBets()){ Notice.show('Not enough chips'); return; }
     Advisor.close();
     Game.reshuffleIfNeeded();
     Game.phase = 'dealing';
@@ -2288,11 +2326,20 @@ const Flow = {
       // never contribute to or benefit from this side bet). Reduces to the
       // original Game.hands[0].bet/2 exactly when there's only one hand
       // and no bots at the table.
-      const totalBet = Game.hands.filter(h => !this.isBotHand(h)).reduce((s, h) => s + h.bet, 0);
-      Game.insuranceBet = Math.floor(totalBet / 2);
-      Game.bankroll -= Game.insuranceBet;
+      const amt = this.insuranceCost();
+      if (Game.bankroll >= amt){
+        Game.insuranceBet = amt;
+        Game.bankroll -= amt;
+      } else {
+        Notice.show('Not enough chips');
+        return; // stay on the prompt; the player can still decline
+      }
     }
     this.resolvePeekAndContinue(Game.dealerCards[0].group);
+  },
+  insuranceCost(){
+    const totalBet = Game.hands.filter(h => !this.isBotHand(h)).reduce((s, h) => s + h.bet, 0);
+    return Math.floor(totalBet / 2);
   },
   resolvePeekAndContinue(upGroup){
     const peeks = (upGroup === 0 || upGroup === 9);
@@ -2379,7 +2426,7 @@ const Flow = {
       h.status = 'stood';
       this.nextHandOrDealer();
     } else if (name === 'double'){
-      this.adjustBankrollForHand(h, -h.bet);
+      if (!this.adjustBankrollForHand(h, -h.bet)){ Notice.show('Not enough chips'); return; }
       h.bet *= 2;
       dealCardTo(h.cards, true);
       h.status = HandUtil.isBust(h.cards) ? 'bust' : 'doubled';
@@ -2404,7 +2451,7 @@ const Flow = {
   // (only its original single card, no second card yet, not actionable)
   // until nextHandOrDealer() reaches it once handA is fully resolved.
   async doSplit(h){
-    this.adjustBankrollForHand(h, -h.bet);
+    if (!this.adjustBankrollForHand(h, -h.bet)){ Notice.show('Not enough chips'); return; }
     const c1 = h.cards[0], c2 = h.cards[1];
     const isAces = c1.group === 0;
     const handA = Game.newHand([c1], h.bet);
@@ -2598,6 +2645,19 @@ const Flow = {
   },
   finishRound(){
     Game.phase = 'betting';
+    // Every deduction is guarded above, so this should never trigger — it
+    // exists to make any future regression loud instead of silent.
+    if (Game.bankroll < 0){
+      console.error('Bankroll went negative after settlement:', Game.bankroll, '- clamping to 0');
+      Game.bankroll = 0;
+    }
+    // Kept bets that the new bankroll can no longer cover are trimmed so the
+    // proposed next bet is always affordable.
+    TableSeats.trimToBankroll();
+    if (Game.bankroll < TABLE_MIN_BET){
+      const ep = Game.epoch;
+      setTimeout(() => { if (ep === Game.epoch) OutOfChips.show(); }, prefersReducedMotion() ? 200 : 1400);
+    }
     // Seats/chips and the just-finished hands are deliberately left as-is:
     // each seat's bet automatically proposes the same bet again next round
     // (drag/tap still free to change it before the next Deal), and the
@@ -2623,6 +2683,7 @@ const Flow = {
     Advisor.close();
     document.getElementById('settingsModal').classList.add('hidden');
     document.getElementById('statsModal').classList.add('hidden');
+    OutOfChips.hide();
     CountPeek.hide();
     CountTraining.stop(); // no-op if that mode wasn't active; stops its loop/quiz/timers otherwise
 
@@ -2690,18 +2751,63 @@ const TableSeats = {
   dropChip(seat, value){
     if (Game.phase !== 'betting') return false;
     const committed = Game.seats.reduce((sum, _, i) => sum + Game.seatBetAmount(i), 0);
-    if (committed + value > Game.bankroll) return false;
+    if (committed + value > Game.bankroll){ Notice.show('Not enough chips'); return false; }
     Game.seatChips[seat].push(value);
     Game.seats[seat] = 'player'; // a player chip always claims the seat, even one that was 'bot'
     Game.recomputePlayerSeats();
     Render.renderAll();
     return true;
   },
+  // Removes chips (largest seat's top chip first) until the player's kept
+  // bets fit the bankroll. A seat left with no chips goes back to Empty.
+  trimToBankroll(){
+    let committed = Flow.committedBets();
+    while (committed > Game.bankroll){
+      let seat = -1, max = 0;
+      Game.playerSeats.forEach(s => { const a = Game.seatBetAmount(s); if (a > max){ max = a; seat = s; } });
+      if (seat < 0) break;
+      committed -= Game.seatChips[seat].pop();
+      if (!Game.seatChips[seat].length) Game.seats[seat] = 'empty';
+      Game.recomputePlayerSeats();
+    }
+  },
   // Fresh table, every visit — every seat back to Empty with no chips.
   resetAll(){
     Game.seats = ['empty', 'empty', 'empty', 'empty', 'empty'];
     Game.seatChips = [[], [], [], [], []];
     Game.playerSeats = [];
+  }
+};
+
+/* Short transient "Not enough chips"-style note. */
+const Notice = {
+  timer: null,
+  show(text){
+    const el = document.getElementById('tableNote');
+    if (!el) return;
+    el.textContent = text;
+    clearTimeout(this.timer);
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    this.timer = setTimeout(() => el.classList.remove('show'), 1600);
+  }
+};
+
+/* "Out of chips" overlay — Rebuy resets ONLY the bankroll (stats and the
+   current shoe/count are kept); Home leaves the table. */
+const OutOfChips = {
+  show(){
+    if (Game.mode !== 'normal' || Game.bankroll >= TABLE_MIN_BET) return;
+    if (document.getElementById('tableWrap').classList.contains('hidden')) return;
+    document.getElementById('oocMin').textContent = TABLE_MIN_BET;
+    document.getElementById('outOfChipsModal').classList.remove('hidden');
+  },
+  hide(){ document.getElementById('outOfChipsModal').classList.add('hidden'); },
+  rebuy(){
+    this.hide();
+    Game.bankroll = Rules.startBankroll;
+    Render.renderAll();
   }
 };
 
@@ -3201,6 +3307,8 @@ const UI = {
     });
     document.getElementById('countTrainingBtn').addEventListener('click', () => CountTraining.enter());
     document.getElementById('homeBtn').addEventListener('click', () => Flow.goHome());
+    document.getElementById('oocRebuyBtn').addEventListener('click', () => OutOfChips.rebuy());
+    document.getElementById('oocHomeBtn').addEventListener('click', () => { OutOfChips.hide(); Flow.goHome(); });
     // Each seat's drop zone: tap toggles Bot/Empty (a no-op while it has a
     // player chip on it — TableSeats.tapBot enforces that); its own ✕
     // clears whatever's on it. Wired once per seat here rather than
