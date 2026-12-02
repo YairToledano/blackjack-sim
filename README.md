@@ -12,13 +12,20 @@ This is a learning and demonstration project. It is not a real-money gambling pr
 
 ## Features
 
-- **6-deck shoe** with cryptographically-seeded shuffling and realistic penetration (dealing continues until a cut-card depth is reached, then reshuffles)
-- **Standard Vegas Strip rules** — dealer stands on soft 17 (S17), double after split (DAS), late surrender, blackjack pays 3:2
-- **Exact composition-dependent EV engine** — computes the expected value of hitting, standing, doubling, splitting, and surrendering directly from the cards remaining in the shoe, and recommends the statistically optimal play
-- **Live Hi-Lo card counting** — running count and true count, tracked as cards are actually dealt
-- **Bet-sizing advisor** — suggests a bet spread based on the current true count, using a simplified advantage-play model
-- **Auto-deal** — optionally repeats the previous bet and starts the next hand automatically
-- **Progressive Web App** — installable to a phone home screen and fully playable offline after the first load
+- **6-deck shoe** (1, 2, 4, 6 or 8 decks selectable) with cryptographically-seeded shuffling and realistic penetration; a "Shuffling..." animation plays when the cut card is reached
+- **Standard Vegas Strip rules**: dealer stands on soft 17 (S17, or H17 in settings), double after split (DAS), late surrender, blackjack pays 3:2, split aces get one card
+- **Exact composition-dependent EV engine**: computes the expected value of hitting, standing, doubling, splitting and surrendering from the cards actually left in the shoe, in a background Web Worker
+- **Strategy coach**: every decision is compared with the exact-EV best play. Stats track your optimal-decision percentage and the total EV given up; optional "Coach feedback" shows a short note such as "Hit gave up 0.12 units vs Stand"
+- **Up to 5 seats** with drag-and-drop chip betting, plus bot players that always make the exact-EV best play and never touch your bankroll
+- **Auto Deal**: an always-visible toggle that re-places the same bets about 1.3 s after each round (trimmed to fit your bankroll, and switched off when you run out of chips)
+- **Live Hi-Lo card counting**: running and true count, counting only cards that have been revealed
+- **Count Training**: Easy / Medium / Hard (1, 3 or 5 seats at increasing speed), with random running-count and true-count quizzes that state the decks remaining, plus streak and accuracy tracking
+- **Bet-sizing advisor**: suggests a bet spread from the current true count, using a simplified advantage-play model
+- **Stats**: hands, wins and losses, realized house edge, a bankroll sparkline and a log of the last 20 hands
+- **Looks**: three table themes (Classic Green, Midnight Blue, Burgundy), three card-back designs, a padded rail and printed felt, 3D chips, and win and loss chip animations. Reduced-motion settings are respected
+- **Keyboard shortcuts** (desktop): Space deal, H / S / D / P / R for hit, stand, double, split, surrender, B for a hint, ? for help
+- **Remembers your session**: bankroll, rules, theme, card back, sound and display settings, stats and best training streak are kept in local storage (the game still works if storage is blocked)
+- **Progressive Web App**: installable to a phone home screen and fully playable offline after the first load
 
 ## How it works
 
@@ -26,7 +33,7 @@ Most Blackjack strategy guides are built from *basic strategy*: a fixed table of
 
 This project's decision engine does not use a lookup table. For any given hand, it recursively enumerates the possible outcomes of each legal action against the *actual* cards remaining in the shoe at that moment, weights them by their true probability, and returns an exact expected value for each option. The recommendation you see is computed live, from the real state of the game, not approximated from a static chart. The Hi-Lo count is displayed alongside it as a reference for how a human player would approximate the same information at the table — the engine itself doesn't need to approximate, since it has exact knowledge of the shoe.
 
-<!-- A screenshot or short GIF of the table in play would go well here once one exists. -->
+<!-- SCREENSHOT: add a screenshot or short GIF of the table in play here. -->
 
 ## Tech stack
 
@@ -49,6 +56,19 @@ Measured in headless Chrome with DevTools CPU throttling at 4x (a rough stand-in
 What changed: the EV engine runs in an inline Web Worker (still one HTML file, works offline), its memo is cleared every deal and capped, its keys are exact integers instead of strings, the dealer distribution is cached per shoe composition, the table reuses DOM elements instead of rebuilding them, and audio setup happens on a tap instead of mid-animation. Recommendations are bit-for-bit identical to before.
 
 **Conclusion: stay on the web stack.** The worst cases left are the first decision on small pairs and soft hands, and they no longer freeze the table because they run off the main thread. Porting only the EV engine to WebAssembly was estimated at 3–6x faster, still likely above 100 ms at 4x. Flutter or native Swift would mean rewriting the whole app and giving up the single offline web page.
+
+## Tuning the deal speed
+
+Two plain constants at the very top of the main script in `blackjack.html` set the pace of the whole game:
+
+```js
+const DEAL_FLIGHT_MS = 450;    // how long one card flies from the shoe to its spot
+const DEAL_INTERVAL_MS = 750;  // start-to-start time between two dealt cards
+```
+
+Everything else is derived from them: the hole-card flip is 1.5x the flight, a bot waits at least one flight (and always until its previous card has landed) before acting, and the landing sound fires when each card lands. Count Training's levels multiply the interval (1x, 0.8x, 0.6x). To deal faster, lower both numbers; keep `DEAL_INTERVAL_MS` at or above `DEAL_FLIGHT_MS` if you want each card to land before the next one starts. With reduced motion turned on the cards don't fly and the interval is fixed at 70 ms.
+
+For automated checks, open `blackjack.html?test=1`: all deal timings become ~0, sound is muted, animations are skipped, and saved data is kept separate from normal play.
 
 ## Running locally
 
