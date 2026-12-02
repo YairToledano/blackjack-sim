@@ -817,50 +817,17 @@ body::before{
   </div>
 </div>
 
-<script>
+<script id="bjEngine">
 'use strict';
 /* ==========================================================================================
-   VEGAS STRIP BLACKJACK — single-file implementation
-   Modules: Rand -> Cards -> Shoe -> Hand -> Dealer -> EV (exact composition-dependent engine)
-            -> Strategy (basic-strategy reference table) -> Game -> Render -> UI
+   ENGINE — pure, DOM-free code: card-value helpers, the exact EV engine, the basic-strategy
+   table and AdviceCore (the decision core behind the hint/odds panel and the bots).
+   This <script> block runs on the main thread as usual (it's the synchronous fallback), AND
+   its own source text is loaded into an inline Web Worker created from a Blob URL (see
+   Engine in the main script) so the heavy recursion never blocks dealing animations. The
+   page stays one self-contained HTML file that works offline — no extra worker file.
+   Nothing in here may touch `document`/`window`.
    ========================================================================================== */
-
-/* ---------------------------------------------------------------------------
-   RAND — cryptographically strong uniform integers, used for shuffling
-   --------------------------------------------------------------------------- */
-const Rand = {
-  // Uniform integer in [0, maxExclusive) using rejection sampling to avoid modulo bias.
-  int(maxExclusive){
-    if (maxExclusive <= 0) return 0;
-    const range = maxExclusive;
-    const bitsNeeded = Math.ceil(Math.log2(range));
-    const bytesNeeded = Math.max(1, Math.ceil(bitsNeeded / 8));
-    const maxUint = Math.pow(256, bytesNeeded);
-    const limit = maxUint - (maxUint % range);
-    const buf = new Uint8Array(bytesNeeded);
-    let val;
-    do {
-      crypto.getRandomValues(buf);
-      val = 0;
-      for (let i = 0; i < bytesNeeded; i++) val = val * 256 + buf[i];
-    } while (val >= limit);
-    return val % range;
-  }
-};
-
-/* ---------------------------------------------------------------------------
-   CARDS — rank/suit/value-group model
-   Group index 0..9 => Ace, 2,3,4,5,6,7,8,9, Ten-value(10/J/Q/K)
-   --------------------------------------------------------------------------- */
-const RANKS = ['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
-const SUITS = ['S','H','D','C'];
-const SUIT_COLOR = {S:'#1a1a1a', C:'#1a1a1a', H:'#a91d2e', D:'#a91d2e'};
-
-function rankToGroup(rank){
-  if (rank === 'A') return 0;
-  if (rank === '10' || rank === 'J' || rank === 'Q' || rank === 'K') return 9;
-  return Number(rank) - 1; // '2'->1 ... '9'->8
-}
 function groupBaseValue(group){ // value used in totals before ace-as-11 handling
   if (group === 0) return 11;
   if (group <= 8) return group + 1;
@@ -872,80 +839,6 @@ function freshComposition(deckCount){
   c[9] = 16 * deckCount;
   return c;
 }
-
-/* ---------------------------------------------------------------------------
-   SHOE — multi-deck shoe with Fisher-Yates shuffle + cut-card penetration
-   --------------------------------------------------------------------------- */
-class Shoe{
-  constructor(rules){
-    this.rules = rules;
-    this.cards = [];
-    this.counts = freshComposition(rules.decks);
-    this.cutIndex = 0;
-    this.drawnSinceShuffle = 0;
-    this.needsShuffle = true;
-    this.build();
-  }
-  build(){
-    this.cards = [];
-    for (let d = 0; d < this.rules.decks; d++){
-      for (const rank of RANKS){
-        for (const suit of SUITS){
-          this.cards.push({rank, suit, group: rankToGroup(rank)});
-        }
-      }
-    }
-  }
-  shuffle(){
-    this.build();
-    // Fisher-Yates using crypto-secure indices
-    for (let i = this.cards.length - 1; i > 0; i--){
-      const j = Rand.int(i + 1);
-      const tmp = this.cards[i]; this.cards[i] = this.cards[j]; this.cards[j] = tmp;
-    }
-    this.counts = freshComposition(this.rules.decks);
-    this.drawnSinceShuffle = 0;
-    this.cutIndex = Math.floor(this.cards.length * (this.rules.penetration / 100));
-    this.needsShuffle = false;
-  }
-  draw(){
-    const card = this.cards.pop();
-    this.counts[card.group]--;
-    this.drawnSinceShuffle++;
-    if (this.drawnSinceShuffle >= this.cutIndex) this.needsShuffle = true;
-    return card;
-  }
-  remainingCount(){ return this.cards.length; }
-  totalCount(){ return this.rules.decks * 52; }
-  penetrationPct(){ return Math.round((this.drawnSinceShuffle / this.totalCount()) * 100); }
-}
-
-/* ---------------------------------------------------------------------------
-   HAND — total/soft calculation shared by player & dealer
-   --------------------------------------------------------------------------- */
-const HandUtil = {
-  // returns {total, softAces} where softAces = number of aces currently counted as 11
-  compute(cards){
-    let total = 0, softAces = 0;
-    for (const c of cards){
-      if (c.group === 0){ total += 11; softAces++; }
-      else total += groupBaseValue(c.group);
-      while (total > 21 && softAces > 0){ total -= 10; softAces--; }
-    }
-    return {total, softAces};
-  },
-  isSoft(cards){ return this.compute(cards).softAces > 0; },
-  isBust(cards){ return this.compute(cards).total > 21; },
-  isBlackjack(cards){ return cards.length === 2 && this.compute(cards).total === 21; },
-  display(cards){
-    const {total, softAces} = this.compute(cards);
-    if (softAces > 0 && total !== 21) return `${total-10}/${total}`;
-    return `${total}`;
-  },
-  isPairEligible(cards){
-    return cards.length === 2 && cards[0].group === cards[1].group;
-  }
-};
 
 /* ---------------------------------------------------------------------------
    EV ENGINE — exact composition-dependent expected value
@@ -970,11 +863,51 @@ const HandUtil = {
    raw (unconditioned) distribution including the blackjack branch, then
    removing that branch and rescaling the remainder by 1/(1-P(blackjack)) —
    mathematically identical to conditioning on "no dealer blackjack".
+   PERFORMANCE NOTES (results are bit-for-bit identical to the original
+   string-keyed version — only bookkeeping changed, never arithmetic order):
+   - A composition is keyed by an exact mixed-radix integer (radix 33 for the
+     nine single-rank groups, 129 for the ten-group; exact for up to 8 decks,
+     max ≈ 6.0e15 < 2^53) updated incrementally as each card is removed,
+     instead of building a comma-joined string at every node. The card total
+     is passed down the same way instead of re-summing the array each time.
+   - Each memo is an array of Maps indexed by a small integer encoding the
+     non-composition part of the state (totals/soft/up-card/S17).
+   - The dealer's full two-card distribution is cached per composition, so
+     stand/hit/double/split and their win% twins share one computation.
+   - Dealer distributions are fixed 6-slot arrays [17,18,19,20,21,bust].
+     Adding 0 for an outcome that never occurs leaves every sum unchanged, and
+     slots are summed in the same order the original object keys iterated.
+   - Memos are pure caches: EV.clearMemo() (called at every deal and on every
+     reshuffle) and the MEMO_CAP safety valve can never change a result.
    ========================================================================= */
 const EV = (function(){
 
   function cloneComp(c){ return c.slice(); }
-  function compKey(c){ return c.join(','); }
+
+  const MEMO_CAP = 500000; // per-map entry cap for a single decision
+  const W = [];
+  (function(){ let m = 1; for (let g = 0; g < 9; g++){ W.push(m); m *= 33; } W.push(m); })();
+  function compNum(c){ let k = 0; for (let g = 0; g < 10; g++) k += c[g] * W[g]; return k; }
+  function compSum(c){ return c.reduce((a,b)=>a+b, 0); }
+
+  const memos = {}; // name -> memo, so their sizes can be inspected/cleared
+  function makeMemo(name){
+    let tbl = [], size = 0;
+    const m = {
+      get(s, k){ const t = tbl[s]; return t === undefined ? undefined : t.get(k); },
+      set(s, k, v){
+        if (size >= MEMO_CAP){ tbl = []; size = 0; }
+        let t = tbl[s];
+        if (t === undefined) t = tbl[s] = new Map();
+        t.set(k, v);
+        size++;
+      },
+      clear(){ tbl = []; size = 0; },
+      get size(){ return size; }
+    };
+    memos[name] = m;
+    return m;
+  }
 
   function drawStep(total, softAces, group){
     const val = groupBaseValue(group);
@@ -985,138 +918,135 @@ const EV = (function(){
   }
 
   // ---- Dealer: distribution of final outcome once dealer MUST play out from
-  // (total, softAces) under the given composition. Returns a plain object
-  // mapping outcome -> probability. Outcomes are 17,18,19,20,21 or 'bust'.
-  function makeDealerFinish(){
-    const memo = new Map();
-    function finish(total, softAces, comp, s17){
-      if (total > 21) return {bust: 1};
-      const mustHit = total < 17 || (total === 17 && softAces > 0 && !s17);
-      if (!mustHit) { const o = {}; o[total] = 1; return o; }
-      const key = total + '|' + softAces + '|' + (s17?1:0) + '|' + compKey(comp);
-      const cached = memo.get(key);
-      if (cached) return cached;
-      const remaining = comp.reduce((a,b)=>a+b, 0);
-      const dist = {};
-      for (let g = 0; g < 10; g++){
-        const c = comp[g];
-        if (!c) continue;
-        const p = c / remaining;
-        const [nt, ns] = drawStep(total, softAces, g);
-        comp[g]--;
-        const sub = finish(nt, ns, comp, s17);
-        comp[g]++;
-        for (const k in sub) dist[k] = (dist[k] || 0) + p * sub[k];
-      }
-      memo.set(key, dist);
-      return dist;
+  // (total, softAces) under the given composition, as [p17,p18,p19,p20,p21,pBust].
+  const BUST_DIST = [0,0,0,0,0,1];
+  const STAND_DIST = [[1,0,0,0,0,0],[0,1,0,0,0,0],[0,0,1,0,0,0],[0,0,0,1,0,0],[0,0,0,0,1,0]];
+  const finishMemo = makeMemo('dealerFinish');
+  function dealerFinish(total, softAces, comp, ck, rem, s17){
+    if (total > 21) return BUST_DIST;
+    const mustHit = total < 17 || (total === 17 && softAces > 0 && !s17);
+    if (!mustHit) return STAND_DIST[total - 17];
+    const s = (total * 8 + softAces) * 2 + (s17 ? 1 : 0);
+    const cached = finishMemo.get(s, ck);
+    if (cached !== undefined) return cached;
+    const dist = [0,0,0,0,0,0];
+    for (let g = 0; g < 10; g++){
+      const c = comp[g];
+      if (!c) continue;
+      const p = c / rem;
+      const [nt, ns] = drawStep(total, softAces, g);
+      comp[g]--;
+      const sub = dealerFinish(nt, ns, comp, ck - W[g], rem - 1, s17);
+      comp[g]++;
+      for (let i = 0; i < 6; i++) dist[i] += p * sub[i];
     }
-    return finish;
+    finishMemo.set(s, ck, dist);
+    return dist;
   }
-  const dealerFinish = makeDealerFinish();
 
   // ---- Dealer: full distribution starting from a two-card hand (up-card +
   // unseen hole card), applying peek-conditioning for up = Ace or Ten.
-  // Returns {dist, bjProb}.
-  function dealerFullDistribution(upGroup, comp, s17){
+  // Returns {dist, bjProb}; cached per composition.
+  const fullMemo = makeMemo('dealerFull');
+  function dealerFull(upGroup, comp, ck, rem, s17){
+    const s = upGroup * 2 + (s17 ? 1 : 0);
+    const cached = fullMemo.get(s, ck);
+    if (cached !== undefined) return cached;
     const upVal = groupBaseValue(upGroup);
-    const remaining = comp.reduce((a,b)=>a+b, 0);
-    const dist = {};
+    const dist = [0,0,0,0,0,0];
     let bjProb = 0;
     for (let g = 0; g < 10; g++){
       const c = comp[g];
       if (!c) continue;
-      const p = c / remaining;
+      const p = c / rem;
       let nt = upVal + groupBaseValue(g);
       let ns = (upGroup === 0 ? 1 : 0) + (g === 0 ? 1 : 0);
       while (nt > 21 && ns > 0){ nt -= 10; ns -= 1; }
       const isBJ = nt === 21 && ((upGroup === 0 && g === 9) || (upGroup === 9 && g === 0));
       if (isBJ){ bjProb += p; continue; }
       comp[g]--;
-      const sub = dealerFinish(nt, ns, comp, s17);
+      const sub = dealerFinish(nt, ns, comp, ck - W[g], rem - 1, s17);
       comp[g]++;
-      for (const k in sub) dist[k] = (dist[k] || 0) + p * sub[k];
+      for (let i = 0; i < 6; i++) dist[i] += p * sub[i];
     }
     if ((upGroup === 0 || upGroup === 9) && bjProb > 0 && bjProb < 1){
       const scale = 1 / (1 - bjProb);
-      for (const k in dist) dist[k] *= scale;
+      for (let i = 0; i < 6; i++) dist[i] *= scale;
     }
-    return {dist, bjProb};
+    const r = {dist, bjProb};
+    fullMemo.set(s, ck, r);
+    return r;
   }
 
   // ---- Stand EV: player locks in `total`; compare to dealer's distribution.
-  function standEV(total, upGroup, comp, s17){
-    const {dist} = dealerFullDistribution(upGroup, comp, s17);
+  function standR(total, upGroup, comp, ck, rem, s17){
+    const dist = dealerFull(upGroup, comp, ck, rem, s17).dist;
     let ev = 0;
-    for (const k in dist){
-      const p = dist[k];
-      if (k === 'bust') ev += p;
-      else { const d = Number(k); if (d > total) ev -= p; else if (d < total) ev += p; }
+    for (let i = 0; i < 5; i++){
+      const p = dist[i], d = 17 + i;
+      if (d > total) ev -= p; else if (d < total) ev += p;
     }
+    ev += dist[5];
     return ev;
   }
 
   // ---- Hit EV: draw one card now, then play optimally afterwards (best of
   // hit/stand recursively — no further doubling once you've hit).
-  function makeBestEV(){
-    const memo = new Map();
-    function bestEV(total, softAces, upGroup, comp, s17){
-      if (total > 21) return -1;
-      const key = total+'|'+softAces+'|'+upGroup+'|'+(s17?1:0)+'|'+compKey(comp);
-      const cached = memo.get(key);
-      if (cached !== undefined) return cached;
-      let best = standEV(total, upGroup, comp, s17);
-      const remaining = comp.reduce((a,b)=>a+b, 0);
-      if (remaining > 0){
-        let hEv = 0;
-        for (let g = 0; g < 10; g++){
-          const c = comp[g];
-          if (!c) continue;
-          const p = c / remaining;
-          const [nt, ns] = drawStep(total, softAces, g);
-          let sub;
-          if (nt > 21) sub = -1;
-          else { comp[g]--; sub = bestEV(nt, ns, upGroup, comp, s17); comp[g]++; }
-          hEv += p * sub;
-        }
-        if (hEv > best) best = hEv;
-      }
-      memo.set(key, best);
-      return best;
-    }
-    return bestEV;
+  const bestMemo = makeMemo('bestEV');
+  function stateIdx(total, softAces, upGroup, s17){
+    return ((upGroup * 2 + (s17 ? 1 : 0)) * 32 + total) * 8 + softAces;
   }
-  const bestEV = makeBestEV();
+  function bestR(total, softAces, upGroup, comp, ck, rem, s17){
+    if (total > 21) return -1;
+    const s = stateIdx(total, softAces, upGroup, s17);
+    const cached = bestMemo.get(s, ck);
+    if (cached !== undefined) return cached;
+    let best = standR(total, upGroup, comp, ck, rem, s17);
+    if (rem > 0){
+      let hEv = 0;
+      for (let g = 0; g < 10; g++){
+        const c = comp[g];
+        if (!c) continue;
+        const p = c / rem;
+        const [nt, ns] = drawStep(total, softAces, g);
+        let sub;
+        if (nt > 21) sub = -1;
+        else { comp[g]--; sub = bestR(nt, ns, upGroup, comp, ck - W[g], rem - 1, s17); comp[g]++; }
+        hEv += p * sub;
+      }
+      if (hEv > best) best = hEv;
+    }
+    bestMemo.set(s, ck, best);
+    return best;
+  }
 
-  function hitEV(total, softAces, upGroup, comp, s17){
-    const remaining = comp.reduce((a,b)=>a+b, 0);
-    if (remaining === 0) return -1;
+  function hitR(total, softAces, upGroup, comp, ck, rem, s17){
+    if (rem === 0) return -1;
     let hEv = 0;
     for (let g = 0; g < 10; g++){
       const c = comp[g];
       if (!c) continue;
-      const p = c / remaining;
+      const p = c / rem;
       const [nt, ns] = drawStep(total, softAces, g);
       let sub;
       if (nt > 21) sub = -1;
-      else { comp[g]--; sub = bestEV(nt, ns, upGroup, comp, s17); comp[g]++; }
+      else { comp[g]--; sub = bestR(nt, ns, upGroup, comp, ck - W[g], rem - 1, s17); comp[g]++; }
       hEv += p * sub;
     }
     return hEv;
   }
 
   // ---- Double EV: exactly one more card, forced stand, bet doubled.
-  function doubleEV(total, softAces, upGroup, comp, s17){
-    const remaining = comp.reduce((a,b)=>a+b, 0);
-    if (remaining === 0) return -2;
+  function doubleR(total, softAces, upGroup, comp, ck, rem, s17){
+    if (rem === 0) return -2;
     let ev = 0;
     for (let g = 0; g < 10; g++){
       const c = comp[g];
       if (!c) continue;
-      const p = c / remaining;
+      const p = c / rem;
       const [nt, ns] = drawStep(total, softAces, g);
       if (nt > 21) ev += p * -2;
-      else { comp[g]--; ev += p * 2 * standEV(nt, upGroup, comp, s17); comp[g]++; }
+      else { comp[g]--; ev += p * 2 * standR(nt, upGroup, comp, ck - W[g], rem - 1, s17); comp[g]++; }
     }
     return ev;
   }
@@ -1135,9 +1065,8 @@ const EV = (function(){
   // hitAces is true (the "Allow hitting split Aces" setting), an ace hand
   // is treated exactly like any other split hand: normal hit/double
   // recursion via bestEV/doubleEV.
-  function splitEV(pairGroup, upGroup, comp, s17, das, hitAces){
-    const remaining = comp.reduce((a,b)=>a+b, 0);
-    if (remaining === 0) return -2;
+  function splitR(pairGroup, upGroup, comp, ck, rem, s17, das, hitAces){
+    if (rem === 0) return -2;
     let sum = 0;
     const isAces = pairGroup === 0;
     const baseVal = isAces ? 11 : groupBaseValue(pairGroup);
@@ -1145,18 +1074,18 @@ const EV = (function(){
     for (let g = 0; g < 10; g++){
       const c = comp[g];
       if (!c) continue;
-      const p = c / remaining;
+      const p = c / rem;
       let outcome;
       let nt = baseVal + groupBaseValue(g);
       let ns = (isAces ? 1 : 0) + (g === 0 ? 1 : 0);
       while (nt > 21 && ns > 0){ nt -= 10; ns -= 1; }
       if (nt > 21) outcome = -1;
       else if (forcedStand){
-        comp[g]--; outcome = standEV(nt, upGroup, comp, s17); comp[g]++;
+        comp[g]--; outcome = standR(nt, upGroup, comp, ck - W[g], rem - 1, s17); comp[g]++;
       } else {
         comp[g]--;
-        const s = bestEV(nt, ns, upGroup, comp, s17);
-        const d = das ? doubleEV(nt, ns, upGroup, comp, s17) : -Infinity;
+        const s = bestR(nt, ns, upGroup, comp, ck - W[g], rem - 1, s17);
+        const d = das ? doubleR(nt, ns, upGroup, comp, ck - W[g], rem - 1, s17) : -Infinity;
         outcome = Math.max(s, d);
         comp[g]++;
       }
@@ -1181,90 +1110,81 @@ const EV = (function(){
      ------------------------------------------------------------------- */
   function outcomeFromDist(dist, total){
     let win = 0, push = 0, lose = 0;
-    for (const k in dist){
-      const p = dist[k];
-      if (k === 'bust') win += p;
-      else { const d = Number(k); if (d > total) lose += p; else if (d < total) win += p; else push += p; }
+    for (let i = 0; i < 5; i++){
+      const p = dist[i], d = 17 + i;
+      if (d > total) lose += p; else if (d < total) win += p; else push += p;
     }
+    win += dist[5];
     return {win, push, lose};
   }
-  function standOutcome(total, upGroup, comp, s17){
-    const {dist} = dealerFullDistribution(upGroup, comp, s17);
-    return outcomeFromDist(dist, total);
+  function standOutcomeR(total, upGroup, comp, ck, rem, s17){
+    return outcomeFromDist(dealerFull(upGroup, comp, ck, rem, s17).dist, total);
   }
-  function makeBestOutcome(){
-    const memo = new Map();
-    // Mirrors bestEV's recursion exactly: at each node, hit only if hitEV
-    // strictly beats standEV (identical tie-break — ties go to stand).
-    function bestOutcome(total, softAces, upGroup, comp, s17){
-      if (total > 21) return {win:0, push:0, lose:1};
-      const key = total+'|'+softAces+'|'+upGroup+'|'+(s17?1:0)+'|'+compKey(comp);
-      const cached = memo.get(key);
-      if (cached) return cached;
-      const remaining = comp.reduce((a,b)=>a+b, 0);
-      const sEv = standEV(total, upGroup, comp, s17);
-      const hEv = remaining > 0 ? hitEV(total, softAces, upGroup, comp, s17) : -Infinity;
-      let result;
-      if (hEv > sEv){
-        let win=0, push=0, lose=0;
-        for (let g = 0; g < 10; g++){
-          const c = comp[g];
-          if (!c) continue;
-          const p = c / remaining;
-          const [nt, ns] = drawStep(total, softAces, g);
-          if (nt > 21){ lose += p; continue; }
-          comp[g]--; const sub = bestOutcome(nt, ns, upGroup, comp, s17); comp[g]++;
-          win += p*sub.win; push += p*sub.push; lose += p*sub.lose;
-        }
-        result = {win, push, lose};
-      } else {
-        result = standOutcome(total, upGroup, comp, s17);
+  // Mirrors bestEV's recursion exactly: at each node, hit only if hitEV
+  // strictly beats standEV (identical tie-break — ties go to stand).
+  const bestOutcomeMemo = makeMemo('bestOutcome');
+  function bestOutcomeR(total, softAces, upGroup, comp, ck, rem, s17){
+    if (total > 21) return {win:0, push:0, lose:1};
+    const s = stateIdx(total, softAces, upGroup, s17);
+    const cached = bestOutcomeMemo.get(s, ck);
+    if (cached) return cached;
+    const sEv = standR(total, upGroup, comp, ck, rem, s17);
+    const hEv = rem > 0 ? hitR(total, softAces, upGroup, comp, ck, rem, s17) : -Infinity;
+    let result;
+    if (hEv > sEv){
+      let win=0, push=0, lose=0;
+      for (let g = 0; g < 10; g++){
+        const c = comp[g];
+        if (!c) continue;
+        const p = c / rem;
+        const [nt, ns] = drawStep(total, softAces, g);
+        if (nt > 21){ lose += p; continue; }
+        comp[g]--; const sub = bestOutcomeR(nt, ns, upGroup, comp, ck - W[g], rem - 1, s17); comp[g]++;
+        win += p*sub.win; push += p*sub.push; lose += p*sub.lose;
       }
-      memo.set(key, result);
-      return result;
+      result = {win, push, lose};
+    } else {
+      result = standOutcomeR(total, upGroup, comp, ck, rem, s17);
     }
-    return bestOutcome;
+    bestOutcomeMemo.set(s, ck, result);
+    return result;
   }
-  const bestOutcome = makeBestOutcome();
 
-  function hitOutcome(total, softAces, upGroup, comp, s17){
-    const remaining = comp.reduce((a,b)=>a+b, 0);
-    if (remaining === 0) return {win:0, push:0, lose:1};
+  function hitOutcomeR(total, softAces, upGroup, comp, ck, rem, s17){
+    if (rem === 0) return {win:0, push:0, lose:1};
     let win=0, push=0, lose=0;
     for (let g = 0; g < 10; g++){
       const c = comp[g];
       if (!c) continue;
-      const p = c / remaining;
+      const p = c / rem;
       const [nt, ns] = drawStep(total, softAces, g);
       if (nt > 21){ lose += p; continue; }
-      comp[g]--; const sub = bestOutcome(nt, ns, upGroup, comp, s17); comp[g]++;
+      comp[g]--; const sub = bestOutcomeR(nt, ns, upGroup, comp, ck - W[g], rem - 1, s17); comp[g]++;
       win += p*sub.win; push += p*sub.push; lose += p*sub.lose;
     }
     return {win, push, lose};
   }
 
-  function doubleOutcome(total, softAces, upGroup, comp, s17){
-    const remaining = comp.reduce((a,b)=>a+b, 0);
-    if (remaining === 0) return {win:0, push:0, lose:1};
+  function doubleOutcomeR(total, softAces, upGroup, comp, ck, rem, s17){
+    if (rem === 0) return {win:0, push:0, lose:1};
     let win=0, push=0, lose=0;
     for (let g = 0; g < 10; g++){
       const c = comp[g];
       if (!c) continue;
-      const p = c / remaining;
+      const p = c / rem;
       const [nt, ns] = drawStep(total, softAces, g);
       if (nt > 21){ lose += p; continue; }
-      comp[g]--; const sub = standOutcome(nt, upGroup, comp, s17); comp[g]++;
+      comp[g]--; const sub = standOutcomeR(nt, upGroup, comp, ck - W[g], rem - 1, s17); comp[g]++;
       win += p*sub.win; push += p*sub.push; lose += p*sub.lose;
     }
     return {win, push, lose};
   }
 
-  function splitOutcome(pairGroup, upGroup, comp, s17, das, hitAces){
+  function splitOutcomeR(pairGroup, upGroup, comp, ck, rem, s17, das, hitAces){
     // Same independent-hand approximation as splitEV (see note there):
     // the reported win% is the average per-hand win probability. Mirrors
     // splitEV's forcedStand branching exactly, so the two stay in sync.
-    const remaining = comp.reduce((a,b)=>a+b, 0);
-    if (remaining === 0) return {win:0, push:0, lose:1};
+    if (rem === 0) return {win:0, push:0, lose:1};
     let win=0, push=0, lose=0;
     const isAces = pairGroup === 0;
     const baseVal = isAces ? 11 : groupBaseValue(pairGroup);
@@ -1272,20 +1192,21 @@ const EV = (function(){
     for (let g = 0; g < 10; g++){
       const c = comp[g];
       if (!c) continue;
-      const p = c / remaining;
+      const p = c / rem;
       let outcome;
       let nt = baseVal + groupBaseValue(g);
       let ns = (isAces ? 1 : 0) + (g === 0 ? 1 : 0);
       while (nt > 21 && ns > 0){ nt -= 10; ns -= 1; }
+      const k2 = ck - W[g], r2 = rem - 1;
       if (nt > 21) outcome = {win:0, push:0, lose:1};
       else if (forcedStand){
-        comp[g]--; outcome = standOutcome(nt, upGroup, comp, s17); comp[g]++;
+        comp[g]--; outcome = standOutcomeR(nt, upGroup, comp, k2, r2, s17); comp[g]++;
       } else {
         comp[g]--;
         // same double-vs-stand decision splitEV makes, kept in sync
-        const sEv = bestEV(nt, ns, upGroup, comp, s17);
-        const dEv = das ? doubleEV(nt, ns, upGroup, comp, s17) : -Infinity;
-        outcome = (das && dEv > sEv) ? doubleOutcome(nt, ns, upGroup, comp, s17) : bestOutcome(nt, ns, upGroup, comp, s17);
+        const sEv = bestR(nt, ns, upGroup, comp, k2, r2, s17);
+        const dEv = das ? doubleR(nt, ns, upGroup, comp, k2, r2, s17) : -Infinity;
+        outcome = (das && dEv > sEv) ? doubleOutcomeR(nt, ns, upGroup, comp, k2, r2, s17) : bestOutcomeR(nt, ns, upGroup, comp, k2, r2, s17);
         comp[g]++;
       }
       win += p*outcome.win; push += p*outcome.push; lose += p*outcome.lose;
@@ -1293,10 +1214,32 @@ const EV = (function(){
     return {win, push, lose};
   }
 
+  // ---- Public API: same signatures as before (composition arrays in), so
+  // Strategy and AdviceCore need no changes. Each entry point derives the
+  // composition key and card total once, then recursion carries them.
+  const K = (comp) => [compNum(comp), compSum(comp)];
+  function dealerFullDistribution(upGroup, comp, s17){
+    const [ck, rem] = K(comp);
+    const r = dealerFull(upGroup, comp, ck, rem, s17);
+    const dist = {};
+    for (let i = 0; i < 5; i++) if (r.dist[i]) dist[17 + i] = r.dist[i];
+    if (r.dist[5]) dist.bust = r.dist[5];
+    return {dist, bjProb: r.bjProb};
+  }
   return {
-    dealerFullDistribution, standEV, hitEV, bestEV, doubleEV, splitEV,
-    standOutcome, hitOutcome, doubleOutcome, splitOutcome,
-    cloneComp
+    dealerFullDistribution,
+    standEV(total, upGroup, comp, s17){ const [ck, rem] = K(comp); return standR(total, upGroup, comp, ck, rem, s17); },
+    hitEV(total, softAces, upGroup, comp, s17){ const [ck, rem] = K(comp); return hitR(total, softAces, upGroup, comp, ck, rem, s17); },
+    bestEV(total, softAces, upGroup, comp, s17){ const [ck, rem] = K(comp); return bestR(total, softAces, upGroup, comp, ck, rem, s17); },
+    doubleEV(total, softAces, upGroup, comp, s17){ const [ck, rem] = K(comp); return doubleR(total, softAces, upGroup, comp, ck, rem, s17); },
+    splitEV(pairGroup, upGroup, comp, s17, das, hitAces){ const [ck, rem] = K(comp); return splitR(pairGroup, upGroup, comp, ck, rem, s17, das, hitAces); },
+    standOutcome(total, upGroup, comp, s17){ const [ck, rem] = K(comp); return standOutcomeR(total, upGroup, comp, ck, rem, s17); },
+    hitOutcome(total, softAces, upGroup, comp, s17){ const [ck, rem] = K(comp); return hitOutcomeR(total, softAces, upGroup, comp, ck, rem, s17); },
+    doubleOutcome(total, softAces, upGroup, comp, s17){ const [ck, rem] = K(comp); return doubleOutcomeR(total, softAces, upGroup, comp, ck, rem, s17); },
+    splitOutcome(pairGroup, upGroup, comp, s17, das, hitAces){ const [ck, rem] = K(comp); return splitOutcomeR(pairGroup, upGroup, comp, ck, rem, s17, das, hitAces); },
+    cloneComp,
+    clearMemo(){ for (const k in memos) memos[k].clear(); },
+    memoSizes(){ const o = {}; for (const k in memos) o[k] = memos[k].size; return o; }
   };
 })();
 
@@ -1387,6 +1330,8 @@ const Strategy = {
       for (const k in evs){ if (evs[k] > bestV){ bestV = evs[k]; bestK = k; } }
       return bestK;
     }
+    // The fresh-shoe states used here never recur in live play — drop them.
+    EV.clearMemo();
     this.table = {hard, soft, pair};
     this.rulesKey = key;
     return this.table;
@@ -1404,6 +1349,192 @@ const Strategy = {
 
 const ACTION_LABEL = {S:'Stand', H:'Hit', D:'Double', P:'Split', R:'Surrender'};
 const ACTION_TO_DATA = {S:'stand', H:'hit', D:'double', P:'split', R:'surrender'};
+
+/* ---------------------------------------------------------------------------
+   ADVICE CORE — the one place a recommendation is computed, shared by the
+   player's 💡/📊 controls and the bots. Pure: takes plain data describing
+   the decision (no Game/DOM access), so it runs identically in the worker
+   or, as a fallback, on the main thread. Win% (outcomes) and the book
+   answer are optional because only the odds panel shows them; the best
+   action itself depends only on the EVs, so skipping them never changes
+   which action is recommended.
+   --------------------------------------------------------------------------- */
+const AdviceCore = {
+  // inp: {total, softAces, upGroup, comp, legal, pairGroup, nCards, rules, withOutcomes, withBook}
+  compute(inp){
+    const {total, softAces, upGroup, comp, legal, rules} = inp;
+    const s17 = !rules.h17;
+    const O = !!inp.withOutcomes;
+    const results = [];
+    results.push({code:'S', ev: EV.standEV(total, upGroup, comp, s17), outcome: O ? EV.standOutcome(total, upGroup, comp, s17) : null});
+    if (legal.hit) results.push({code:'H', ev: EV.hitEV(total, softAces, upGroup, comp, s17), outcome: O ? EV.hitOutcome(total, softAces, upGroup, comp, s17) : null});
+    if (legal.double) results.push({code:'D', ev: EV.doubleEV(total, softAces, upGroup, comp, s17), outcome: O ? EV.doubleOutcome(total, softAces, upGroup, comp, s17) : null});
+    if (legal.surrender) results.push({code:'R', ev: -0.5, outcome: O ? {win:0, push:0, lose:1} : null});
+    let pairGroup = null;
+    if (legal.split){
+      pairGroup = inp.pairGroup;
+      results.push({code:'P', ev: EV.splitEV(pairGroup, upGroup, comp, s17, rules.das, rules.hitSplitAces), outcome: O ? EV.splitOutcome(pairGroup, upGroup, comp, s17, rules.das, rules.hitSplitAces) : null});
+    }
+    results.sort((a,b) => b.ev - a.ev);
+    const best = results[0];
+
+    // book answer, from the same-shape category
+    let bookCode = null;
+    if (inp.withBook){
+      if (pairGroup !== null && inp.nCards === 2){
+        bookCode = Strategy.lookup(rules, 'pair', pairGroup, upGroup);
+      } else if (softAces > 0 && inp.nCards === 2 && total <= 20){
+        bookCode = Strategy.lookup(rules, 'soft', total - 11, upGroup);
+      } else if (total >= 8 && total <= 20) {
+        bookCode = Strategy.lookup(rules, 'hard', total, upGroup);
+      }
+      // book code might recommend an action not currently legal (e.g. surrender after hit) — fall back gracefully
+      if (bookCode && !legal[ACTION_TO_DATA[bookCode]] && bookCode !== 'S'){
+        bookCode = (bookCode === 'D' || bookCode === 'R' || bookCode === 'P') ? 'H' : bookCode;
+      }
+    }
+    const dealerBust = O ? (EV.dealerFullDistribution(upGroup, comp, s17).dist.bust || 0) : null;
+    return {results, best, bookCode, upGroup, s17, total, softAces, dealerBust};
+  }
+};
+
+// Worker entry point — inert on the main thread (no `importScripts` there).
+// Every request is answered with the same id, in order.
+if (typeof importScripts === 'function'){
+  self.onmessage = (e) => {
+    const {id, msg} = e.data;
+    try {
+      let result;
+      if (msg.type === 'advise') result = AdviceCore.compute(msg.input);
+      else if (msg.type === 'clear'){ EV.clearMemo(); result = true; }
+      else if (msg.type === 'strategy') result = Strategy.build(msg.rules);
+      else if (msg.type === 'memo') result = EV.memoSizes();
+      self.postMessage({id, result});
+    } catch (err){
+      self.postMessage({id, error: String((err && err.message) || err)});
+    }
+  };
+}
+</script>
+
+<script>
+'use strict';
+/* ==========================================================================================
+   VEGAS STRIP BLACKJACK — single-file implementation
+   Modules: Rand -> Cards -> Shoe -> Hand -> Dealer -> EV (exact composition-dependent engine)
+            -> Strategy (basic-strategy reference table) -> Game -> Render -> UI
+   ========================================================================================== */
+
+/* ---------------------------------------------------------------------------
+   RAND — cryptographically strong uniform integers, used for shuffling
+   --------------------------------------------------------------------------- */
+const Rand = {
+  // Uniform integer in [0, maxExclusive) using rejection sampling to avoid modulo bias.
+  int(maxExclusive){
+    if (maxExclusive <= 0) return 0;
+    const range = maxExclusive;
+    const bitsNeeded = Math.ceil(Math.log2(range));
+    const bytesNeeded = Math.max(1, Math.ceil(bitsNeeded / 8));
+    const maxUint = Math.pow(256, bytesNeeded);
+    const limit = maxUint - (maxUint % range);
+    const buf = new Uint8Array(bytesNeeded);
+    let val;
+    do {
+      crypto.getRandomValues(buf);
+      val = 0;
+      for (let i = 0; i < bytesNeeded; i++) val = val * 256 + buf[i];
+    } while (val >= limit);
+    return val % range;
+  }
+};
+
+/* ---------------------------------------------------------------------------
+   CARDS — rank/suit/value-group model
+   Group index 0..9 => Ace, 2,3,4,5,6,7,8,9, Ten-value(10/J/Q/K)
+   --------------------------------------------------------------------------- */
+const RANKS = ['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+const SUITS = ['S','H','D','C'];
+const SUIT_COLOR = {S:'#1a1a1a', C:'#1a1a1a', H:'#a91d2e', D:'#a91d2e'};
+
+function rankToGroup(rank){
+  if (rank === 'A') return 0;
+  if (rank === '10' || rank === 'J' || rank === 'Q' || rank === 'K') return 9;
+  return Number(rank) - 1; // '2'->1 ... '9'->8
+}
+
+/* ---------------------------------------------------------------------------
+   SHOE — multi-deck shoe with Fisher-Yates shuffle + cut-card penetration
+   --------------------------------------------------------------------------- */
+class Shoe{
+  constructor(rules){
+    this.rules = rules;
+    this.cards = [];
+    this.counts = freshComposition(rules.decks);
+    this.cutIndex = 0;
+    this.drawnSinceShuffle = 0;
+    this.needsShuffle = true;
+    this.build();
+  }
+  build(){
+    this.cards = [];
+    for (let d = 0; d < this.rules.decks; d++){
+      for (const rank of RANKS){
+        for (const suit of SUITS){
+          this.cards.push({rank, suit, group: rankToGroup(rank)});
+        }
+      }
+    }
+  }
+  shuffle(){
+    this.build();
+    // Fisher-Yates using crypto-secure indices
+    for (let i = this.cards.length - 1; i > 0; i--){
+      const j = Rand.int(i + 1);
+      const tmp = this.cards[i]; this.cards[i] = this.cards[j]; this.cards[j] = tmp;
+    }
+    this.counts = freshComposition(this.rules.decks);
+    this.drawnSinceShuffle = 0;
+    this.cutIndex = Math.floor(this.cards.length * (this.rules.penetration / 100));
+    this.needsShuffle = false;
+  }
+  draw(){
+    const card = this.cards.pop();
+    this.counts[card.group]--;
+    this.drawnSinceShuffle++;
+    if (this.drawnSinceShuffle >= this.cutIndex) this.needsShuffle = true;
+    return card;
+  }
+  remainingCount(){ return this.cards.length; }
+  totalCount(){ return this.rules.decks * 52; }
+  penetrationPct(){ return Math.round((this.drawnSinceShuffle / this.totalCount()) * 100); }
+}
+
+/* ---------------------------------------------------------------------------
+   HAND — total/soft calculation shared by player & dealer
+   --------------------------------------------------------------------------- */
+const HandUtil = {
+  // returns {total, softAces} where softAces = number of aces currently counted as 11
+  compute(cards){
+    let total = 0, softAces = 0;
+    for (const c of cards){
+      if (c.group === 0){ total += 11; softAces++; }
+      else total += groupBaseValue(c.group);
+      while (total > 21 && softAces > 0){ total -= 10; softAces--; }
+    }
+    return {total, softAces};
+  },
+  isSoft(cards){ return this.compute(cards).softAces > 0; },
+  isBust(cards){ return this.compute(cards).total > 21; },
+  isBlackjack(cards){ return cards.length === 2 && this.compute(cards).total === 21; },
+  display(cards){
+    const {total, softAces} = this.compute(cards);
+    if (softAces > 0 && total !== 21) return `${total-10}/${total}`;
+    return `${total}`;
+  },
+  isPairEligible(cards){
+    return cards.length === 2 && cards[0].group === cards[1].group;
+  }
+};
 
 /* ---------------------------------------------------------------------------
    RULES / GAME STATE
@@ -1549,7 +1680,7 @@ const Game = {
   },
 
   reshuffleIfNeeded(){
-    if (this.shoe.needsShuffle) this.shoe.shuffle();
+    if (this.shoe.needsShuffle){ this.shoe.shuffle(); Engine.clearMemo(); }
   },
 
   // composition of cards unknown to the player right now: undealt shoe cards
@@ -1651,7 +1782,16 @@ const PIP_LAYOUTS = (function(){
   });
 })();
 
-function cardFaceSVG(rank, suit){
+// SVG markup is a pure function of rank+suit (or chip value), so each string
+// is built once and reused instead of being regenerated on every render.
+const _svgCache = new Map();
+function cachedSVG(key, build){
+  let s = _svgCache.get(key);
+  if (s === undefined){ s = build(); _svgCache.set(key, s); }
+  return s;
+}
+function cardFaceSVG(rank, suit){ return cachedSVG('f' + rank + suit, () => buildCardFaceSVG(rank, suit)); }
+function buildCardFaceSVG(rank, suit){
   const color = SUIT_COLOR[suit];
   const isFace = ['J','Q','K'].includes(rank);
   const isNum = !isFace && rank !== 'A';
@@ -1686,7 +1826,8 @@ function cardFaceSVG(rank, suit){
   </svg>`;
 }
 
-function cardBackSVG(){
+function cardBackSVG(){ return cachedSVG('back', buildCardBackSVG); }
+function buildCardBackSVG(){
   return `<svg viewBox="0 0 100 140" xmlns="http://www.w3.org/2000/svg">
     <rect x="1" y="1" width="98" height="138" rx="7" fill="#7a1420" stroke="#d4af37" stroke-width="1.5"/>
     <rect x="7" y="7" width="86" height="126" rx="4" fill="none" stroke="#d4af37" stroke-width="1"/>
@@ -1702,7 +1843,8 @@ function cardBackSVG(){
   </svg>`;
 }
 
-function chipSVG(value){
+function chipSVG(value){ return cachedSVG('c' + value, () => buildChipSVG(value)); }
+function buildChipSVG(value){
   const color = CHIP_COLORS[value];
   const stripes = 8;
   let dashes = '';
@@ -1717,6 +1859,17 @@ function chipSVG(value){
     <circle cx="50" cy="50" r="28" fill="none" stroke="#fff" stroke-width="1" opacity="0.5"/>
     <text x="50" y="57" text-anchor="middle" font-family="Georgia,serif" font-size="20" font-weight="700" fill="#fff">${value}</text>
   </svg>`;
+}
+
+// Makes `parent`'s children exactly `els`, in order, touching only what
+// differs: elements already in place are left alone (so running animations
+// and transitions on them are never restarted), others are moved or
+// inserted, and leftovers are removed.
+function syncChildren(parent, els){
+  for (let i = 0; i < els.length; i++){
+    if (parent.children[i] !== els[i]) parent.insertBefore(els[i], parent.children[i] || null);
+  }
+  while (parent.children.length > els.length) parent.removeChild(parent.lastElementChild);
 }
 
 function prefersReducedMotion(){
@@ -1844,8 +1997,13 @@ const Render = {
   //                    re-rendering a hand (e.g. after a sibling card is
   //                    added) never replays the deal for cards already at
   //                    rest — only genuinely new cards fly in.
+  //   card._el       - the card's one DOM element. A card is built once and
+  //                    then reused/moved by every later render, so a card
+  //                    already at rest is never recreated.
   cardEl(card, faceDown, dealIndex){
+    if (card._el) return card._el;
     const slot = document.createElement('div');
+    card._el = slot;
     slot.className = 'card-slot';
     const inner = document.createElement('div');
     inner.className = 'card-inner';
@@ -1871,6 +2029,9 @@ const Render = {
         // Reduced motion: skip the arc, but still play the landing sound —
         // synced to roughly when the (much shorter) fallback settle happens.
         slot.classList.add('deal-fallback');
+        // Drop the class once played so moving the element later (a split)
+        // can't replay the entrance.
+        slot.addEventListener('animationend', () => slot.classList.remove('deal-fallback'), {once: true});
         slot.style.transform = `rotate(${card._restRot}deg)`;
         setTimeout(() => Sound.playCardLand(), 150);
       } else {
@@ -1899,6 +2060,8 @@ const Render = {
     const ctrlY = fromY * 0.55 - 50;     // above the straight line for a visible swoop
     const duration = CARD_FLIGHT_MS;
     const start = performance.now();
+    // Own compositor layer only while flying, so moving it never repaints the felt.
+    el.style.willChange = 'transform, opacity';
     function frame(now){
       const t = Math.min(1, (now - start) / duration);
       const e = dealEase(t);
@@ -1910,7 +2073,7 @@ const Render = {
       el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${rot.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
       el.style.opacity = String(Math.min(1, t / 0.35));
       if (t < 1) requestAnimationFrame(frame);
-      else { el.style.transform = `rotate(${restRot}deg)`; Sound.playCardLand(); }
+      else { el.style.transform = `rotate(${restRot}deg)`; el.style.willChange = ''; Sound.playCardLand(); }
     }
     requestAnimationFrame(frame);
   },
@@ -1933,11 +2096,10 @@ const Render = {
   },
   renderDealer(){
     const el = document.getElementById('dealerCards');
-    el.innerHTML = '';
-    Game.dealerCards.forEach((card, i) => {
-      const faceDown = (i === 1 && !Game.dealerHoleRevealed);
-      el.appendChild(this.cardEl(card, faceDown, i));
-    });
+    const els = Game.dealerCards.map((card, i) => this.cardEl(card, i === 1 && !Game.dealerHoleRevealed, i));
+    // A hole card revealed since it was built flips in place.
+    if (Game.dealerHoleRevealed && els[1] && els[1].classList.contains('flipped')) this.flipCard(els[1]);
+    syncChildren(el, els);
     const totalEl = document.getElementById('dealerTotal');
     if (Game.dealerHoleRevealed || Game.dealerCards.length === 0){
       totalEl.textContent = Game.dealerCards.length ? (Rules.hideTotals ? '•' : HandUtil.display(Game.dealerCards)) : ' ';
@@ -1950,13 +2112,24 @@ const Render = {
   // Builds one .hand-group element (tag/cards/total/active-highlight) for
   // a single hand — the visuals are unchanged from before seats existed;
   // only WHERE the returned element ends up gets decided by the caller.
+  // The group's elements are created once per hand (cached on h._dom) and
+  // updated in place on later renders.
   buildHandGroup(h, idx, anyBotsThisRound){
-    const g = document.createElement('div');
-    g.className = 'hand-group';
-    if (idx === Game.activeHandIndex && Game.phase === 'player-turn') g.classList.add('is-active');
-    if (Game.hands.length > 1){
+    if (!h._dom){
+      const g = document.createElement('div');
+      g.className = 'hand-group';
       const tag = document.createElement('div');
       tag.className = 'hand-tag';
+      const cards = document.createElement('div');
+      cards.className = 'cards';
+      const total = document.createElement('div');
+      total.className = 'hand-total';
+      g.append(cards, total);
+      h._dom = {g, tag, cards, total};
+    }
+    const {g, tag, cards: cardsEl, total: totalEl} = h._dom;
+    g.classList.toggle('is-active', idx === Game.activeHandIndex && Game.phase === 'player-turn');
+    if (Game.hands.length > 1){
       // "Bot N" for a bot's own hand (numbered by bot seat order, not
       // array position, so it stays stable across that bot's own
       // splits); "Seat N" for the player's hand whenever more than one
@@ -1970,14 +2143,11 @@ const Render = {
         : (Game.playerSeats.length > 1 || anyBotsThisRound) && h.seat != null
           ? 'Seat ' + (h.seat + 1)
           : 'Hand ' + (idx + 1);
-      g.appendChild(tag);
+      if (tag.parentNode !== g) g.insertBefore(tag, g.firstChild);
+    } else if (tag.parentNode){
+      tag.remove();
     }
-    const cardsEl = document.createElement('div');
-    cardsEl.className = 'cards';
-    h.cards.forEach((c,i) => cardsEl.appendChild(this.cardEl(c, false, i)));
-    g.appendChild(cardsEl);
-    const totalEl = document.createElement('div');
-    totalEl.className = 'hand-total';
+    syncChildren(cardsEl, h.cards.map((c, i) => this.cardEl(c, false, i)));
     let label = Rules.hideTotals ? '•' : HandUtil.display(h.cards);
     if (h.status === 'bust') label += ' — BUST';
     else if (h.status === 'blackjack') label = 'BLACKJACK!';
@@ -1985,10 +2155,10 @@ const Render = {
     else if (h.status === 'doubled') label += ' (doubled)';
     else if (h.status === 'pending-split') label += ' — waiting…';
     // No bet to show in Count Training — it has no bankroll/betting at all.
-    totalEl.textContent = Game.mode === 'countTraining' ? label : `$${h.bet} · ${label}`;
-    g.appendChild(totalEl);
-    if (h._fx === 'win') g.classList.add('is-win');
-    if (h._fx === 'bust') g.classList.add('is-bust');
+    const text = Game.mode === 'countTraining' ? label : `$${h.bet} · ${label}`;
+    if (totalEl.textContent !== text) totalEl.textContent = text;
+    g.classList.toggle('is-win', h._fx === 'win');
+    g.classList.toggle('is-bust', h._fx === 'bust');
     return g;
   },
   // Dealt hands are anchored at their SEAT's position (the same
@@ -1999,25 +2169,31 @@ const Render = {
   renderHands(){
     const legacyWrap = document.getElementById('handGroups');
     const seatWrap = document.getElementById('seatHandArc');
-    legacyWrap.innerHTML = '';
-    seatWrap.innerHTML = '';
     const anyBotsThisRound = Game.hands.some(hh => hh.botNumber != null);
     const seated = Game.hands.some(h => h.seat != null);
     legacyWrap.classList.toggle('hidden', seated);
     seatWrap.classList.toggle('hidden', !seated);
     if (!seated){
-      Game.hands.forEach((h, idx) => legacyWrap.appendChild(this.buildHandGroup(h, idx, anyBotsThisRound)));
+      syncChildren(seatWrap, []);
+      syncChildren(legacyWrap, Game.hands.map((h, idx) => this.buildHandGroup(h, idx, anyBotsThisRound)));
       return;
     }
+    syncChildren(legacyWrap, []);
+    const cols = [];
+    this._seatCols = this._seatCols || [];
     for (let seat = 0; seat < 5; seat++){
       const seatHands = Game.hands.filter(h => h.seat === seat);
       if (!seatHands.length) continue;
-      const col = document.createElement('div');
-      col.className = 'seat-hand-col';
-      col.dataset.seatPos = seat;
-      seatHands.forEach(h => col.appendChild(this.buildHandGroup(h, Game.hands.indexOf(h), anyBotsThisRound)));
-      seatWrap.appendChild(col);
+      let col = this._seatCols[seat];
+      if (!col){
+        col = this._seatCols[seat] = document.createElement('div');
+        col.className = 'seat-hand-col';
+        col.dataset.seatPos = seat;
+      }
+      syncChildren(col, seatHands.map(h => this.buildHandGroup(h, Game.hands.indexOf(h), anyBotsThisRound)));
+      cols.push(col);
     }
+    syncChildren(seatWrap, cols);
   },
   renderShoe(){
     document.getElementById('shoeCountTxt').textContent = `${Game.shoe.remainingCount()} cards left`;
@@ -2049,14 +2225,19 @@ const Render = {
       zone.classList.toggle('state-player', state === 'player');
       zone.classList.toggle('state-bot', state === 'bot');
 
-      chipsEl.innerHTML = '';
-      Game.seatChips[seat].forEach((v, i) => {
-        const c = document.createElement('div');
-        c.className = 'chip-stack-el seat-chip-stack-el';
-        c.style.transform = `translate(-50%, calc(-50% - ${i * 4}px))`;
-        c.innerHTML = chipSVG(v);
-        chipsEl.appendChild(c);
-      });
+      // Only rebuild the stack when its chips actually changed.
+      const sig = Game.seatChips[seat].join(',');
+      if (chipsEl.dataset.sig !== sig){
+        chipsEl.dataset.sig = sig;
+        chipsEl.innerHTML = '';
+        Game.seatChips[seat].forEach((v, i) => {
+          const c = document.createElement('div');
+          c.className = 'chip-stack-el seat-chip-stack-el';
+          c.style.transform = `translate(-50%, calc(-50% - ${i * 4}px))`;
+          c.innerHTML = chipSVG(v);
+          chipsEl.appendChild(c);
+        });
+      }
 
       totalEl.textContent = state === 'player' ? ('$' + amt) : (state === 'bot' ? 'BOT' : 'Empty');
       clearBtn.classList.toggle('hidden', amt === 0);
@@ -2259,6 +2440,7 @@ const Flow = {
     if (Game.bankroll < this.committedBets()){ Notice.show('Not enough chips'); return; }
     Advisor.close();
     Game.reshuffleIfNeeded();
+    Engine.clearMemo(); // EV memo is keyed by shoe composition — last round's entries never recur
     Game.phase = 'dealing';
     const epoch = Game.epoch; // see Game.epoch — aborts this sequence if goHome() runs mid-deal
 
@@ -2511,12 +2693,17 @@ const Flow = {
     for (;;){
       const h = Game.hands[idx];
       if (!h || h.status !== 'active' || Game.phase !== 'player-turn' || Game.activeHandIndex !== idx) return;
-      await sleep(botDecisionPauseMs());
+      // The decision is computed in the engine worker WHILE the usual
+      // short pause runs, and executes once both are done — so a slow
+      // computation never freezes the table, and a fast one still reads
+      // as a followable beat.
+      const pause = sleep(botDecisionPauseMs());
+      const data = await Advisor.compute();
+      await pause;
       if (epoch !== Game.epoch) return;
       const h2 = Game.hands[idx];
-      if (!h2 || h2.status !== 'active' || Game.phase !== 'player-turn' || Game.activeHandIndex !== idx) return;
-      const data = Advisor.compute();
-      if (!data) return; // defensive — shouldn't happen given the checks above
+      if (!h2 || h2 !== h || h2.status !== 'active' || Game.phase !== 'player-turn' || Game.activeHandIndex !== idx) return;
+      if (!data) return; // stale or no decision to make
       const actionName = ACTION_TO_DATA[data.best.code];
       if (actionName === 'split'){
         await this.doSplit(h2);
@@ -3069,6 +3256,81 @@ const CountTraining = {
 };
 
 /* ---------------------------------------------------------------------------
+   ENGINE HOST — runs AdviceCore/Strategy in an inline Web Worker built from
+   the #bjEngine script's own source via a Blob URL, so the page is still a
+   single offline-capable HTML file. Every call returns a Promise. If the
+   worker can't be created (or dies), the same engine code — which is also
+   loaded on the main thread — answers synchronously instead.
+   --------------------------------------------------------------------------- */
+const Engine = {
+  worker: null,
+  seq: 0,
+  pending: new Map(),
+  init(){
+    try {
+      const src = document.getElementById('bjEngine').textContent;
+      const url = URL.createObjectURL(new Blob([src], {type: 'text/javascript'}));
+      this.worker = new Worker(url);
+      this.worker.onmessage = (e) => {
+        const {id, result, error} = e.data;
+        const p = this.pending.get(id);
+        if (!p) return;
+        this.pending.delete(id);
+        if (error) p.reject(new Error(error)); else p.resolve(result);
+      };
+      this.worker.onerror = (e) => {
+        console.warn('Engine worker failed, using the main thread instead:', e.message);
+        this.fallback();
+      };
+    } catch (err){
+      console.warn('Engine worker unavailable, using the main thread instead:', err);
+      this.worker = null;
+    }
+  },
+  fallback(){
+    if (this.worker) this.worker.terminate();
+    this.worker = null;
+    for (const p of this.pending.values()){
+      try { p.resolve(this.runLocal(p.msg)); } catch (err){ p.reject(err); }
+    }
+    this.pending.clear();
+  },
+  runLocal(msg){
+    if (msg.type === 'advise') return AdviceCore.compute(msg.input);
+    if (msg.type === 'clear'){ EV.clearMemo(); return true; }
+    if (msg.type === 'strategy') return Strategy.build(msg.rules);
+    if (msg.type === 'memo') return EV.memoSizes();
+    throw new Error('Unknown engine request ' + msg.type);
+  },
+  call(msg){
+    if (!this.worker){
+      return new Promise((resolve, reject) => {
+        try { resolve(this.runLocal(msg)); } catch (err){ reject(err); }
+      });
+    }
+    const id = ++this.seq;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, {resolve, reject, msg});
+      this.worker.postMessage({id, msg});
+    });
+  },
+  rulesSnapshot(){
+    return {decks: Rules.decks, h17: Rules.h17, das: Rules.das, surrender: Rules.surrender, hitSplitAces: Rules.hitSplitAces};
+  },
+  advise(input){ return this.call({type: 'advise', input}); },
+  clearMemo(){ return this.call({type: 'clear'}); },
+  strategy(rules){ return this.call({type: 'strategy', rules}); },
+  memoSizes(){ return this.call({type: 'memo'}); },
+  // Builds the current rules' book table in the background so the first
+  // odds-panel open doesn't wait for it. Worker only — never on the main thread.
+  warmStrategy(){
+    if (!this.worker) return;
+    const run = () => this.strategy(this.rulesSnapshot()).catch(() => {});
+    if ('requestIdleCallback' in window) requestIdleCallback(run, {timeout: 3000}); else setTimeout(run, 500);
+  }
+};
+
+/* ---------------------------------------------------------------------------
    ADVISOR — hint blink + "Best Move" odds panel
    ---------------------------------------------------------------------------
    Two independent, always-repeatable controls, both anchored next to the
@@ -3126,45 +3388,32 @@ const Advisor = {
   },
 
   // Shared computation, always recalculated fresh from Game's CURRENT
-  // state — never cached. Returns null outside player-turn (nothing to
-  // recommend right now).
-  compute(){
+  // state. Asynchronous: the EV recursion runs in the engine worker (see
+  // Engine) so dealing animations never freeze. Resolves to null outside
+  // player-turn, or if the hand moved on while the answer was computing
+  // (a stale answer is never applied). opts.outcomes/opts.book add the
+  // win% and book answer that only the odds panel shows.
+  async compute(opts = {}){
     if (Game.phase !== 'player-turn') return null;
     const h = Game.hands[Game.activeHandIndex];
-    const upGroup = Game.dealerCards[0].group;
+    if (!h || !Game.dealerCards.length) return null;
     const comp = Game.unseenComposition();
     const {total, softAces} = HandUtil.compute(h.cards);
-    const s17 = !Rules.h17;
     const legal = Game.legalActions();
-
-    const results = [];
-    results.push({code:'S', ev: EV.standEV(total, upGroup, comp, s17), outcome: EV.standOutcome(total, upGroup, comp, s17)});
-    if (legal.hit) results.push({code:'H', ev: EV.hitEV(total, softAces, upGroup, comp, s17), outcome: EV.hitOutcome(total, softAces, upGroup, comp, s17)});
-    if (legal.double) results.push({code:'D', ev: EV.doubleEV(total, softAces, upGroup, comp, s17), outcome: EV.doubleOutcome(total, softAces, upGroup, comp, s17)});
-    if (legal.surrender) results.push({code:'R', ev: -0.5, outcome: {win:0, push:0, lose:1}});
-    let pairGroup = null;
-    if (legal.split){
-      pairGroup = h.cards[0].group;
-      results.push({code:'P', ev: EV.splitEV(pairGroup, upGroup, comp, s17, Rules.das, Rules.hitSplitAces), outcome: EV.splitOutcome(pairGroup, upGroup, comp, s17, Rules.das, Rules.hitSplitAces)});
-    }
-    results.sort((a,b) => b.ev - a.ev);
-    const best = results[0];
-
-    // book answer, from the same-shape category
-    let bookCode = null;
-    if (pairGroup !== null && h.cards.length === 2){
-      bookCode = Strategy.lookup(Rules, 'pair', pairGroup, upGroup);
-    } else if (softAces > 0 && h.cards.length === 2 && total <= 20){
-      bookCode = Strategy.lookup(Rules, 'soft', total - 11, upGroup);
-    } else if (total >= 8 && total <= 20) {
-      bookCode = Strategy.lookup(Rules, 'hard', total, upGroup);
-    }
-    // book code might recommend an action not currently legal (e.g. surrender after hit) — fall back gracefully
-    if (bookCode && !legal[ACTION_TO_DATA[bookCode]] && bookCode !== 'S'){
-      bookCode = (bookCode === 'D' || bookCode === 'R' || bookCode === 'P') ? 'H' : bookCode;
-    }
-
-    return {results, best, bookCode, comp, upGroup, s17, total, softAces};
+    const input = {
+      total, softAces, upGroup: Game.dealerCards[0].group, comp, legal,
+      pairGroup: legal.split ? h.cards[0].group : null, nCards: h.cards.length,
+      rules: Engine.rulesSnapshot(), withOutcomes: !!opts.outcomes, withBook: !!opts.book
+    };
+    const snap = this.snapshot();
+    const data = await Engine.advise(input);
+    if (this.snapshot() !== snap) return null;
+    data.comp = comp;
+    return data;
+  },
+  snapshot(){
+    const h = Game.hands[Game.activeHandIndex];
+    return [Game.epoch, Game.phase, Game.activeHandIndex, h ? h.id + ':' + h.cards.length + ':' + h.status : ''].join('|');
   },
 
   _pulseTimeout: null,
@@ -3196,22 +3445,25 @@ const Advisor = {
   },
 
   // Lightweight hint: blink the recommended button only. No panel.
-  blink(){
-    const data = this.compute();
+  async blink(){
+    const data = await this.compute();
     if (!data) return;
     this.highlightButton(data.best.code);
   },
 
-  // Full odds panel: blink + open (or refresh) the side panel.
-  showOdds(){
-    const data = this.compute();
-    if (!data) return;
+  // Full odds panel: open immediately with a placeholder, then fill it (and
+  // blink) once the worker answers.
+  async showOdds(){
+    if (Game.phase !== 'player-turn') return;
     this.open = true;
     document.getElementById('showOddsBtn').classList.add('open');
     document.getElementById('sidePanel').classList.add('open');
-    this.highlightButton(data.best.code);
-    this.render(data.results, data.best, data.bookCode, data.comp, data.upGroup, data.s17, data.total, data.softAces);
+    document.getElementById('advisorBody').innerHTML = '<div class="advisor-placeholder">Calculating exact odds…</div>';
     this.armOutsideClickClose();
+    const data = await this.compute({outcomes: true, book: true});
+    if (!data || !this.open) return;
+    this.highlightButton(data.best.code);
+    this.render(data);
   },
 
   close(){
@@ -3236,9 +3488,10 @@ const Advisor = {
     }
   },
 
-  render(results, best, bookCode, comp, upGroup, s17, total, softAces){
+  render(data){
+    const {results, best, bookCode, comp, upGroup, total, softAces} = data;
     const body = document.getElementById('advisorBody');
-    const {dist} = EV.dealerFullDistribution(upGroup, comp, s17);
+    const dist = {bust: data.dealerBust};
     const rows = results.map(r => {
       const cls = r.code === best.code ? 'ev-row best' : 'ev-row';
       const valCls = r.ev >= 0 ? 'pos' : 'neg';
@@ -3286,6 +3539,7 @@ const Advisor = {
    --------------------------------------------------------------------------- */
 const UI = {
   init(){
+    Engine.init();
     Render.renderChipRack();
     ChipDrag.init();
     // Home screen: "Play at the Table" goes DIRECTLY to the 5-seat table,
@@ -3298,14 +3552,19 @@ const UI = {
     // in-progress hand/round — and Count Training's loop, if it was
     // running — is reset/stopped); from there, "Play at the Table" always
     // starts every seat fresh at Empty.
+    // Creating an AudioContext costs a few hundred ms on a slow phone, so it
+    // happens on this tap (a static screen) instead of inside the first
+    // card-landing frame.
     document.getElementById('playTableBtn').addEventListener('click', () => {
+      Sound.ensureCtx();
       document.getElementById('homeScreen').classList.add('hidden');
       TableSeats.resetAll();
       Game.phase = 'betting';
       Render.renderAll();
       document.getElementById('tableWrap').classList.remove('hidden');
+      Engine.warmStrategy();
     });
-    document.getElementById('countTrainingBtn').addEventListener('click', () => CountTraining.enter());
+    document.getElementById('countTrainingBtn').addEventListener('click', () => { Sound.ensureCtx(); CountTraining.enter(); });
     document.getElementById('homeBtn').addEventListener('click', () => Flow.goHome());
     document.getElementById('oocRebuyBtn').addEventListener('click', () => OutOfChips.rebuy());
     document.getElementById('oocHomeBtn').addEventListener('click', () => { OutOfChips.hide(); Flow.goHome(); });
@@ -3386,6 +3645,9 @@ const UI = {
       document.getElementById('optPenVal').textContent = Rules.penetration;
       document.getElementById('optBankroll').value = Rules.startBankroll;
       settingsModal.classList.remove('hidden');
+      // The self-test only runs here (in the worker), never during first
+      // load or dealing. Its rules are fixed, so once per session is enough.
+      if (!runSelfTest.done) runSelfTest();
     });
     document.getElementById('optSound').addEventListener('change', (e) => {
       Sound.muted = !e.target.checked;
@@ -3418,11 +3680,11 @@ const UI = {
       Game.hands = []; Game.phase = 'betting';
       TableSeats.resetAll();
       Game.dealerCards = [];
-      Strategy.table = null;
+      Engine.clearMemo();
       settingsModal.classList.add('hidden');
       Render.clearResult();
       Render.renderAll();
-      runSelfTest();
+      Engine.warmStrategy();
     });
 
     // stats modal
@@ -3452,11 +3714,13 @@ const UI = {
 /* ---------------------------------------------------------------------------
    SELF-TEST — verifies the generated basic-strategy table against a curated
    set of textbook 6-deck S17 DAS late-surrender basic-strategy answers.
-   Runs once at startup (and after rule changes) and reports pass/fail.
+   Runs in the engine worker the first time the settings modal opens (never
+   during first load or dealing) and reports pass/fail there.
    --------------------------------------------------------------------------- */
-function runSelfTest(){
-  const testRules = {decks:6, h17:false, das:true, surrender:true, penetration:75, startBankroll:1000};
-  const t = Strategy.build(testRules);
+async function runSelfTest(){
+  runSelfTest.done = true;
+  const testRules = {decks:6, h17:false, das:true, surrender:true, hitSplitAces:false};
+  const t = await Engine.strategy(testRules);
   const g = (label) => label==='A' ? 0 : (label==='T' ? 9 : Number(label)-1);
   const cases = [
     // [category, key, upLabel, expectedCode]
@@ -3530,7 +3794,6 @@ function runSelfTest(){
 
 document.addEventListener('DOMContentLoaded', () => {
   UI.init();
-  setTimeout(runSelfTest, 30);
   // Keep the loading screen up for a minimum stretch so a fast load doesn't
   // flash it on and off instantly, then fade it out smoothly once the felt
   // table (built by UI.init() above) is actually ready to look at.
