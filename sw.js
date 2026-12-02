@@ -13,7 +13,7 @@
    correctly whether the site is hosted at a domain root or under a sub-path, as on GitHub
    Pages (e.g. https://user.github.io/repo-name/) or a Netlify preview URL.
    ========================================================================================== */
-const CACHE_NAME = 'blackjack-cache-v2';
+const CACHE_NAME = 'blackjack-cache-v3';
 
 const PRECACHE_URLS = [
   './blackjack.html',
