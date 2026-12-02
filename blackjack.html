@@ -702,6 +702,14 @@ body::before{mix-blend-mode:normal;opacity:.025;} /* no full-screen blend: it re
   .seat-hand-col[data-seat-pos="2"]{bottom:0;}
   .seat-hand-col[data-seat-pos="3"]{left:79%;bottom:0;}
 }
+/* Portrait tablets: plenty of height, not enough width for five fanned hands in one arc. */
+@media (min-width:561px) and (max-width:900px) and (min-height:900px){
+  .seat-hand-arc{height:330px;}
+  .seat-hand-col[data-seat-pos="0"],.seat-hand-col[data-seat-pos="4"]{bottom:auto;top:0;}
+  .seat-hand-col[data-seat-pos="1"]{left:21%;bottom:0;}
+  .seat-hand-col[data-seat-pos="2"]{bottom:0;}
+  .seat-hand-col[data-seat-pos="3"]{left:79%;bottom:0;}
+}
 .hand-group{padding:5px 5px 3px;border-radius:12px;}
 .hand-group.is-active{box-shadow:0 0 0 2px var(--gold-light), 0 0 24px 5px rgba(212,175,55,.42);background:rgba(212,175,55,.07);}
 .hand-tag{top:-9px;padding:1px 8px 1px 7px;border-radius:7px;font-size:.55rem;letter-spacing:.14em;white-space:nowrap;
@@ -886,6 +894,7 @@ body::before{mix-blend-mode:normal;opacity:.025;} /* no full-screen blend: it re
 .keys-grid{display:grid;grid-template-columns:auto 1fr;gap:7px 12px;align-items:center;font-size:.85rem;}
 .keys-grid kbd{justify-self:start;font-family:var(--sans);font-size:.75rem;min-width:28px;text-align:center;padding:2px 7px;border-radius:6px;
   border:1px solid var(--glass-brd);border-bottom-width:3px;background:rgba(255,255,255,.06);color:#fff3cf;}
+html.test-mode *, html.test-mode *::before, html.test-mode *::after{animation:none !important;transition:none !important;}
 @media (prefers-reduced-motion: reduce){
   .home-fan .fan-card{animation:none;}
   .riffle i{animation:none !important;}
@@ -1827,6 +1836,10 @@ if (typeof importScripts === 'function'){
 // are scaled from them.
 const DEAL_FLIGHT_MS = 450;    // how long one card flies
 const DEAL_INTERVAL_MS = 750;  // start-to-start time between cards
+// ?test=1 — verification mode: every deal timing ~0, sound muted, animations
+// skipped, and a separate storage key so a test run never touches real data.
+const TEST_MODE = /[?&]test=1(?:&|$)/.test(location.search);
+if (TEST_MODE) document.documentElement.classList.add('test-mode');
 /* ==========================================================================================
    VEGAS STRIP BLACKJACK — single-file implementation
    Modules: Rand -> Cards -> Shoe -> Hand -> Dealer -> EV (exact composition-dependent engine)
@@ -2011,7 +2024,7 @@ const Stats = {
    disabled storage or a full quota just means nothing is remembered.
    --------------------------------------------------------------------------- */
 const Store = {
-  KEY: 'bjsim.v1',
+  KEY: TEST_MODE ? 'bjsim.test.v1' : 'bjsim.v1',
   load(){
     try {
       const raw = window.localStorage.getItem(this.KEY);
@@ -2394,12 +2407,13 @@ const dealEase = makeCubicBezier(0.16, 1, 0.3, 1);
 // started flying (cards overlap in the air whenever flight > interval).
 // Reduced motion skips the arc, so its pacing stays short.
 const Timing = {
-  reduced(){ return prefersReducedMotion(); },
+  // Test mode behaves like reduced motion (no effects) with zero pacing.
+  reduced(){ return TEST_MODE || prefersReducedMotion(); },
   flight(){ return DEAL_FLIGHT_MS; },
-  interval(){ return this.reduced() ? 70 : DEAL_INTERVAL_MS; },
+  interval(){ return TEST_MODE ? 0 : (this.reduced() ? 70 : DEAL_INTERVAL_MS); },
   // Hole-card flip: 1.5x a card flight (the original 900ms flip vs 600ms flight).
-  flip(){ return Math.round(DEAL_FLIGHT_MS * 1.5); },
-  autoDealDelay(){ return AUTO_DEAL_DELAY_MS; },
+  flip(){ return TEST_MODE ? 0 : Math.round(DEAL_FLIGHT_MS * 1.5); },
+  autoDealDelay(){ return TEST_MODE ? 20 : AUTO_DEAL_DELAY_MS; },
   // Time for a just-dealt card to finish its flight.
   landWait(){ return this.reduced() ? 0 : DEAL_FLIGHT_MS + 50; }, // + a frame or two: the flight starts on the next animation frame
   // Wait after starting the hole-card flip before the dealer acts, so the
@@ -2407,7 +2421,7 @@ const Timing = {
   flipWait(){ return this.reduced() ? 0 : this.flip() + 50; },
   // Pause before a bot's decision executes — never shorter than a card
   // flight, so a bot never acts before its previous card has landed.
-  botPause(){ return this.reduced() ? 70 : Math.max(DEAL_FLIGHT_MS, Math.round(DEAL_INTERVAL_MS * 0.6)); }
+  botPause(){ return TEST_MODE ? 0 : (this.reduced() ? 70 : Math.max(DEAL_FLIGHT_MS, Math.round(DEAL_INTERVAL_MS * 0.6))); }
 };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -2643,7 +2657,7 @@ const Keys = {
 
 /* "Shuffling..." when the cut card has been reached. */
 const Shuffle = {
-  duration(){ return Timing.reduced() ? 500 : 1300; },
+  duration(){ return TEST_MODE ? 0 : (Timing.reduced() ? 500 : 1300); },
   async play(){
     const el = document.getElementById('shuffleOverlay');
     const ms = this.duration();
@@ -2782,7 +2796,8 @@ const Render = {
 
     if (card._restRot === undefined) card._restRot = (Math.random() * 7 - 3.5);
 
-    if (card._animated){
+    if (card._animated || TEST_MODE){
+      card._animated = true;
       slot.style.transform = `rotate(${card._restRot}deg)`;
       slot.style.opacity = '1';
     } else {
@@ -3617,7 +3632,11 @@ const Flow = {
     });
     const playerHands = Game.hands.filter(h => !this.isBotHand(h));
     let text, cls;
-    if (playerHands.length > 1){
+    if (!playerHands.length){
+      // Bots only (allowed: a seat can be set to Bot with no player bet).
+      text = dBust ? 'Dealer Busts' : 'Dealer ' + dTotal;
+      cls = 'push';
+    } else if (playerHands.length > 1){
       text = anyWin && !anyLose ? 'You Win' : (!anyWin && anyLose ? 'Dealer Wins' : 'Mixed Result');
       cls = anyWin && !anyLose ? 'win' : (!anyWin && anyLose ? 'lose' : 'push');
     } else {
@@ -3690,7 +3709,7 @@ const Flow = {
     if (Game.bankroll < TABLE_MIN_BET){
       AutoDeal.set(false);
       const ep = Game.epoch;
-      setTimeout(() => { if (ep === Game.epoch) OutOfChips.show(); }, Timing.reduced() ? 200 : 1400);
+      setTimeout(() => { if (ep === Game.epoch) OutOfChips.show(); }, TEST_MODE ? 0 : (Timing.reduced() ? 200 : 1400));
     } else if (AutoDeal.on){
       AutoDeal.schedule();
     }
@@ -4026,7 +4045,7 @@ const CountTraining = {
   level: 1,
   asked: 0, correct: 0, streak: 0, best: 0,
   levelDef(){ return TRAINING_LEVELS[this.level] || TRAINING_LEVELS[1]; },
-  pace(ms){ return Math.round(ms * this.levelDef().pace); },
+  pace(ms){ return TEST_MODE ? 0 : Math.round(ms * this.levelDef().pace); },
   setLevel(n){
     if (!TRAINING_LEVELS[n]) return;
     this.level = n;
@@ -4554,6 +4573,7 @@ const UI = {
     // The hole-card flip transition is scaled from DEAL_FLIGHT_MS too.
     document.documentElement.style.setProperty('--flip-ms', Timing.flip() + 'ms');
     Persist.restore();
+    if (TEST_MODE) Sound.muted = true;
     Look.setTheme(Look.theme);
     Render.renderLettering();
     UI.buildHomeFan();
