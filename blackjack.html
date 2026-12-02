@@ -861,6 +861,31 @@ body::before{mix-blend-mode:normal;opacity:.025;} /* no full-screen blend: it re
   .modal{padding:14px 14px;}
   .field-row{padding:6px 0;font-size:.82rem;}
 }
+/* ---- Step E: stats, coach, training bar, help ---- */
+.stats-grid{grid-template-columns:repeat(3,1fr);gap:6px;font-size:.72rem;}
+.stats-grid div{padding:6px 8px;}
+.stats-grid b{font-size:1rem;}
+.stats-sub{font-size:.62rem;letter-spacing:.18em;text-transform:uppercase;color:var(--label);margin:10px 0 4px;}
+.stats-sub small{letter-spacing:.05em;text-transform:none;color:#8fa290;}
+.spark-wrap{height:58px;border-radius:8px;background:rgba(255,255,255,.04);padding:4px 6px;}
+.spark-wrap svg{width:100%;height:100%;display:block;overflow:visible;}
+.spark-empty{font-size:.72rem;color:#8fa290;display:flex;align-items:center;justify-content:center;height:100%;}
+.hand-log{display:grid;grid-template-columns:repeat(10,1fr);gap:3px;min-height:34px;}
+.hand-log .lg{border-radius:5px;padding:2px 0;text-align:center;font-size:.6rem;line-height:1.15;background:rgba(255,255,255,.05);font-variant-numeric:tabular-nums;}
+.hand-log .lg b{display:block;font-size:.66rem;}
+.hand-log .lg.w b{color:var(--win);} .hand-log .lg.l b{color:var(--lose);} .hand-log .lg.p b{color:#d9d3bf;}
+.hand-log .lg small{color:#9aab9b;font-size:.55rem;}
+.hand-log .none{grid-column:1/-1;font-size:.72rem;color:#8fa290;text-align:center;padding:8px 0;}
+@media (max-width:480px){ .hand-log{grid-template-columns:repeat(5,1fr);} .stats-grid{gap:4px;} }
+.training-bar{display:none;flex:0 0 auto;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:6px 0 2px;}
+#tableWrap.count-training-mode .training-bar{display:flex;}
+.level-tabs{margin:0;min-width:230px;}
+.training-stats{font-size:.74rem;color:var(--label);font-variant-numeric:tabular-nums;}
+.quiz-stats{font-size:.72rem;color:var(--label);text-align:center;margin-top:4px;min-height:1em;}
+#quizPrompt{text-align:center;}
+.keys-grid{display:grid;grid-template-columns:auto 1fr;gap:7px 12px;align-items:center;font-size:.85rem;}
+.keys-grid kbd{justify-self:start;font-family:var(--sans);font-size:.75rem;min-width:28px;text-align:center;padding:2px 7px;border-radius:6px;
+  border:1px solid var(--glass-brd);border-bottom-width:3px;background:rgba(255,255,255,.06);color:#fff3cf;}
 @media (prefers-reduced-motion: reduce){
   .home-fan .fan-card{animation:none;}
   .riffle i{animation:none !important;}
@@ -1049,6 +1074,15 @@ body::before{mix-blend-mode:normal;opacity:.025;} /* no full-screen blend: it re
       <span class="pill-knob" aria-hidden="true"></span>Auto Deal
     </button>
   </div>
+  <!-- Count Training only: difficulty + quiz record. -->
+  <div class="training-bar" id="trainingBar">
+    <div class="seg-tabs level-tabs" role="radiogroup" aria-label="Training level">
+      <button class="seg-tab" data-level="1" role="radio" aria-checked="true">Easy</button>
+      <button class="seg-tab" data-level="2" role="radio" aria-checked="false">Medium</button>
+      <button class="seg-tab" data-level="3" role="radio" aria-checked="false">Hard</button>
+    </div>
+    <div class="training-stats" id="trainingStats"></div>
+  </div>
 </div>
 
 <!-- Floating chip visual that follows the pointer during a drag from the
@@ -1102,6 +1136,7 @@ body::before{mix-blend-mode:normal;opacity:.025;} /* no full-screen blend: it re
     <div class="field-row"><span>Sound</span><input type="checkbox" id="optSound" checked></div>
     <div class="field-row"><span>Insurance offer</span><input type="checkbox" id="optInsurance" checked></div>
     <div class="field-row"><span>Hide hand totals</span><input type="checkbox" id="optHideTotals"></div>
+    <div class="field-row"><span>Coach feedback</span><input type="checkbox" id="optCoach"></div>
     </div>
 
     <div class="tab-pane hidden" id="rulesPane">
@@ -1131,6 +1166,10 @@ body::before{mix-blend-mode:normal;opacity:.025;} /* no full-screen blend: it re
   <div class="modal">
     <h2>Session Stats</h2>
     <div class="stats-grid" id="statsGrid"></div>
+    <div class="stats-sub">Bankroll</div>
+    <div class="spark-wrap" id="statsSpark"></div>
+    <div class="stats-sub">Last 20 hands <small>(newest first)</small></div>
+    <div class="hand-log" id="handLog"></div>
     <div class="modal-actions">
       <button class="btn ghost" id="statsResetBtn">Reset Stats</button>
       <button class="btn primary" id="statsCloseBtn">Close</button>
@@ -1145,17 +1184,38 @@ body::before{mix-blend-mode:normal;opacity:.025;} /* no full-screen blend: it re
 <div class="modal-overlay hidden" id="countQuizModal">
   <div class="modal">
     <h2>Quick Count Check</h2>
-    <p>What&rsquo;s the current running count?</p>
+    <p id="quizPrompt">What&rsquo;s the current running count?</p>
     <div class="quiz-stepper">
       <button class="btn ghost" id="quizMinusBtn">&minus;</button>
       <input type="number" id="quizInput" value="0" inputmode="numeric">
       <button class="btn ghost" id="quizPlusBtn">+</button>
     </div>
     <div class="quiz-feedback hidden" id="quizFeedback"></div>
+    <div class="quiz-stats" id="quizStats"></div>
     <div class="modal-actions">
       <button class="btn primary" id="quizSubmitBtn">Submit</button>
       <button class="btn ghost hidden" id="quizContinueBtn">Continue</button>
     </div>
+  </div>
+</div>
+
+<!-- KEYBOARD HELP — opened with "?" (desktop). -->
+<div class="modal-overlay hidden" id="helpModal">
+  <div class="modal" role="dialog" aria-labelledby="helpTitle">
+    <h2 id="helpTitle">Keyboard Shortcuts</h2>
+    <div class="keys-grid">
+      <kbd>Space</kbd><span>Deal</span>
+      <kbd>H</kbd><span>Hit</span>
+      <kbd>S</kbd><span>Stand</span>
+      <kbd>D</kbd><span>Double</span>
+      <kbd>P</kbd><span>Split</span>
+      <kbd>R</kbd><span>Surrender</span>
+      <kbd>B</kbd><span>Hint: flash the best move</span>
+      <kbd>?</kbd><span>Show / hide this help</span>
+      <kbd>Esc</kbd><span>Close this help</span>
+    </div>
+    <p class="field-note">A key only works when that move is legal, and keys are ignored while you type in a field.</p>
+    <div class="modal-actions"><button class="btn primary" id="helpCloseBtn">Close</button></div>
   </div>
 </div>
 
@@ -1936,7 +1996,32 @@ function recommendedBetUnits(tc){
 
 const Stats = {
   hands: 0, wins: 0, losses: 0, pushes: 0, blackjacks: 0, netUnits: 0, wagered: 0,
-  reset(){ this.hands=0;this.wins=0;this.losses=0;this.pushes=0;this.blackjacks=0;this.netUnits=0;this.wagered=0; }
+  // Strategy coach: player decisions compared with the exact-EV best action.
+  decisions: 0, optimal: 0, evLost: 0,
+  log: [],      // last 20 player hands, newest last: {r, bet, net}
+  series: [],   // bankroll after each round (sparkline), capped
+  reset(){
+    this.hands=0;this.wins=0;this.losses=0;this.pushes=0;this.blackjacks=0;this.netUnits=0;this.wagered=0;
+    this.decisions=0;this.optimal=0;this.evLost=0;this.log=[];this.series=[];
+  }
+};
+
+/* ---------------------------------------------------------------------------
+   STORE — localStorage, with every read and write guarded: private mode,
+   disabled storage or a full quota just means nothing is remembered.
+   --------------------------------------------------------------------------- */
+const Store = {
+  KEY: 'bjsim.v1',
+  load(){
+    try {
+      const raw = window.localStorage.getItem(this.KEY);
+      const d = raw ? JSON.parse(raw) : null;
+      return d && typeof d === 'object' ? d : {};
+    } catch (e){ return {}; }
+  },
+  write(obj){
+    try { window.localStorage.setItem(this.KEY, JSON.stringify(obj)); return true; } catch (e){ return false; }
+  }
 };
 
 /* ---------------------------------------------------------------------------
@@ -2419,6 +2504,143 @@ const Look = {
   }
 };
 
+/* ---------------------------------------------------------------------------
+   COACH — every player decision is compared with the exact-EV best action
+   (computed in the engine worker). The answer for the hand's current state
+   is requested as soon as the decision is offered, so it is usually ready
+   by the time the player acts; either way the comparison is recorded
+   whenever it arrives and play never waits for it.
+   --------------------------------------------------------------------------- */
+const ACTION_CODE = {hit:'H', stand:'S', double:'D', split:'P', surrender:'R'};
+const Coach = {
+  feedback: false, // "Coach feedback" setting: show a short note after a mistake
+  cache: null,     // {key, promise} for the decision currently on offer
+  prefetch(){
+    const h = Game.hands[Game.activeHandIndex];
+    if (Game.phase !== 'player-turn' || !h || h.status !== 'active' || Flow.isBotHand(h) || !Game.dealerCards.length) return;
+    const key = Advisor.snapshot();
+    if (this.cache && this.cache.key === key) return;
+    this.cache = {key, promise: Engine.advise(Advisor.adviceInput())};
+    this.cache.promise.catch(() => {});
+  },
+  judge(name, h){
+    const key = Advisor.snapshot();
+    const promise = (this.cache && this.cache.key === key) ? this.cache.promise : Engine.advise(Advisor.adviceInput());
+    this.cache = null;
+    const bet = h.bet;
+    promise.then(data => this.record(name, data, bet)).catch(() => {});
+  },
+  record(name, data, bet){
+    const chosen = data.results.find(r => r.code === ACTION_CODE[name]);
+    if (!chosen) return;
+    const best = data.best;
+    const lost = Math.max(0, best.ev - chosen.ev);
+    Stats.decisions++;
+    if (lost < 1e-9) Stats.optimal++;
+    Stats.evLost += lost;
+    Persist.save();
+    if (this.feedback && lost >= 0.005){
+      Notice.show(`${ACTION_LABEL[chosen.code]} gave up ${lost.toFixed(2)} units vs ${ACTION_LABEL[best.code]}`);
+    }
+  }
+};
+
+/* Vibration on a win / bust: only where supported, never with sound off or
+   reduced motion. */
+const Haptics = {
+  buzz(pattern){
+    try {
+      if (Sound.muted || Timing.reduced() || !('vibrate' in navigator)) return;
+      navigator.vibrate(pattern);
+    } catch (e){}
+  },
+  win(){ this.buzz([30, 50, 30]); },
+  bust(){ this.buzz(90); }
+};
+
+/* Everything the app remembers between visits. */
+const Persist = {
+  save(){
+    Store.write({
+      bankroll: Game.bankroll,
+      rules: {decks: Rules.decks, h17: Rules.h17, das: Rules.das, surrender: Rules.surrender, penetration: Rules.penetration,
+              startBankroll: Rules.startBankroll, hitSplitAces: Rules.hitSplitAces},
+      offerInsurance: Rules.offerInsurance, hideTotals: Rules.hideTotals,
+      theme: Look.theme, back: Look.back, sound: !Sound.muted, coach: Coach.feedback,
+      stats: {hands: Stats.hands, wins: Stats.wins, losses: Stats.losses, pushes: Stats.pushes, blackjacks: Stats.blackjacks,
+              netUnits: Stats.netUnits, wagered: Stats.wagered, decisions: Stats.decisions, optimal: Stats.optimal,
+              evLost: Stats.evLost, log: Stats.log, series: Stats.series},
+      bestStreak: CountTraining.best, level: CountTraining.level
+    });
+  },
+  // Settings and stats: before the shoe is built.
+  restore(){
+    const d = Store.load();
+    this.data = d;
+    const num = (v, ok) => (typeof v === 'number' && isFinite(v) && ok(v));
+    const bool = v => typeof v === 'boolean';
+    const r = d.rules || {};
+    if ([1, 2, 4, 6, 8].includes(r.decks)) Rules.decks = r.decks;
+    ['h17', 'das', 'surrender', 'hitSplitAces'].forEach(k => { if (bool(r[k])) Rules[k] = r[k]; });
+    if (num(r.penetration, v => v >= 50 && v <= 90)) Rules.penetration = Math.round(r.penetration);
+    if (num(r.startBankroll, v => v >= 100 && v <= 1e7)) Rules.startBankroll = Math.round(r.startBankroll);
+    if (bool(d.offerInsurance)) Rules.offerInsurance = d.offerInsurance;
+    if (bool(d.hideTotals)) Rules.hideTotals = d.hideTotals;
+    if (bool(d.sound)) Sound.muted = !d.sound;
+    if (bool(d.coach)) Coach.feedback = d.coach;
+    if (typeof d.theme === 'string' && THEME_COLOR[d.theme]) Look.theme = d.theme;
+    if (typeof d.back === 'string' && CARD_BACKS[d.back]) Look.back = d.back;
+    const st = d.stats || {};
+    ['hands', 'wins', 'losses', 'pushes', 'blackjacks', 'netUnits', 'wagered', 'decisions', 'optimal', 'evLost']
+      .forEach(k => { if (num(st[k], () => true)) Stats[k] = st[k]; });
+    if (Array.isArray(st.log)) Stats.log = st.log.filter(e => e && num(e.bet, () => true) && num(e.net, () => true) && typeof e.r === 'string').slice(-20);
+    if (Array.isArray(st.series)) Stats.series = st.series.filter(v => num(v, x => x >= 0)).slice(-120);
+    if (num(d.bestStreak, v => v >= 0)) CountTraining.best = Math.floor(d.bestStreak);
+    if ([1, 2, 3].includes(d.level)) CountTraining.level = d.level;
+  },
+  // Bankroll: after Game.init() has built the shoe.
+  restoreBankroll(){
+    const b = this.data && this.data.bankroll;
+    if (typeof b === 'number' && isFinite(b) && b >= 0) Game.bankroll = Math.floor(b);
+  }
+};
+
+/* Desktop keyboard: Space deals, H/S/D/P/R act when legal, B hints, ?
+   toggles the help overlay. Ignored while typing in a field. */
+const Keys = {
+  init(){ document.addEventListener('keydown', (e) => this.onKey(e)); },
+  onKey(e){
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const a = document.activeElement;
+    const tag = a && a.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (a && a.isContentEditable)) return;
+    const help = document.getElementById('helpModal');
+    if (e.key === '?'){
+      e.preventDefault();
+      if (help.classList.contains('hidden')) Modal.open(help); else Modal.close(help);
+      return;
+    }
+    if (e.key === 'Escape'){ Modal.close(help); return; }
+    if (AutoDeal.modalOpen()) return;
+    const onTable = !document.getElementById('tableWrap').classList.contains('hidden') && Game.mode !== 'countTraining';
+    if (!onTable) return;
+    if (e.key === ' ' || e.code === 'Space'){
+      e.preventDefault();
+      if (Game.phase === 'betting'){ Sound.ensureCtx(); Flow.deal(); }
+      return;
+    }
+    const k = e.key.toLowerCase();
+    if (k === 'b'){ Advisor.blink(); return; }
+    const MAP = {h: 'hit', s: 'stand', d: 'double', p: 'split', r: 'surrender'};
+    if (!MAP[k]) return;
+    const h = Game.hands[Game.activeHandIndex];
+    if (Game.phase !== 'player-turn' || !h || Flow.isBotHand(h) || !Game.legalActions()[MAP[k]]) return;
+    e.preventDefault();
+    Sound.ensureCtx();
+    Flow.action(MAP[k]);
+  }
+};
+
 /* "Shuffling..." when the cut card has been reached. */
 const Shuffle = {
   duration(){ return Timing.reduced() ? 500 : 1300; },
@@ -2696,6 +2918,7 @@ const Render = {
       // seats existed).
       tag.textContent = h.botNumber != null
         ? 'Bot ' + h.botNumber
+        : Game.mode === 'countTraining' && h.seat != null ? 'Seat ' + (h.seat + 1)
         : (Game.playerSeats.length > 1 || anyBotsThisRound) && h.seat != null
           ? 'Seat ' + (h.seat + 1)
           : 'Hand ' + (idx + 1);
@@ -2868,6 +3091,7 @@ const Render = {
     // Permanently visible for the whole duration of an active PLAYER hand,
     // hidden otherwise — never behind a discovery toggle.
     const hidden = Game.phase !== 'player-turn' || isBotTurn;
+    if (!hidden) Coach.prefetch();
     document.getElementById('revealBtn').classList.toggle('hidden', hidden);
     document.getElementById('showOddsBtn').classList.toggle('hidden', hidden);
     if (hidden && Advisor.open) Advisor.close();
@@ -3186,11 +3410,13 @@ const Flow = {
     const legal = Game.legalActions();
     if (!legal[name]) return;
     const h = Game.hands[Game.activeHandIndex];
+    if (!this.isBotHand(h)) Coach.judge(name, h);
     if (name === 'hit'){
       dealCardTo(h.cards, true);
       Render.renderAll();
       if (HandUtil.isBust(h.cards)){
         h.status = 'bust'; h._fx = 'bust';
+        if (!this.isBotHand(h)) Haptics.bust();
         this.nextHandOrDealer();
       }
     } else if (name === 'stand'){
@@ -3201,7 +3427,7 @@ const Flow = {
       h.bet *= 2;
       dealCardTo(h.cards, true);
       h.status = HandUtil.isBust(h.cards) ? 'bust' : 'doubled';
-      if (h.status==='bust') h._fx='bust';
+      if (h.status==='bust'){ h._fx='bust'; if (!this.isBotHand(h)) Haptics.bust(); }
       Render.renderAll();
       this.nextHandOrDealer();
     } else if (name === 'surrender'){
@@ -3415,18 +3641,32 @@ const Flow = {
       if (this.isBotHand(h)) return; // Stats is the player's own session record, not the table's
       Stats.hands++;
       Stats.wagered += h.bet;
+      let net = 0, r = 'Push';
       if (h.result === 'win'){
         Stats.wins++;
         const gain = h.status==='blackjack' ? h.bet*1.5 : h.bet;
         Stats.netUnits += gain;
+        net = gain; r = h.status === 'blackjack' ? 'BJ' : 'Win';
         if (h.status==='blackjack') Stats.blackjacks++;
       } else if (h.result === 'lose'){
         Stats.losses++;
-        Stats.netUnits -= (h.status==='surrendered' ? h.bet/2 : h.bet);
+        net = -(h.status==='surrendered' ? h.bet/2 : h.bet);
+        Stats.netUnits += net;
+        r = h.status === 'surrendered' ? 'Surr' : (h.status === 'bust' ? 'Bust' : 'Lose');
       } else if (h.result === 'push'){
         Stats.pushes++;
       }
+      Stats.log.push({r, bet: h.bet, net});
     });
+    if (Stats.log.length > 20) Stats.log.splice(0, Stats.log.length - 20);
+  },
+  // The player's own net result for the round just settled (bots excluded).
+  lastRoundNet(){
+    return Game.hands.filter(h => !this.isBotHand(h)).reduce((sum, h) => {
+      if (h.result === 'win') return sum + (h.status === 'blackjack' ? h.bet * 1.5 : h.bet);
+      if (h.result === 'lose') return sum - (h.status === 'surrendered' ? h.bet / 2 : h.bet);
+      return sum;
+    }, 0);
   },
   finishRound(){
     Game.phase = 'betting';
@@ -3440,6 +3680,13 @@ const Flow = {
     // Kept bets that the new bankroll can no longer cover are trimmed so the
     // proposed next bet is always affordable.
     TableSeats.trimToBankroll();
+    if (Game.mode !== 'countTraining'){
+      if (!Stats.series.length) Stats.series.push(Game.bankroll + Flow.lastRoundNet());
+      Stats.series.push(Game.bankroll);
+      if (Stats.series.length > 120) Stats.series.splice(0, Stats.series.length - 120);
+      if (Flow.lastRoundNet() > 0) Haptics.win();
+      Persist.save();
+    }
     if (Game.bankroll < TABLE_MIN_BET){
       AutoDeal.set(false);
       const ep = Game.epoch;
@@ -3472,6 +3719,7 @@ const Flow = {
     Advisor.close();
     Fx.clear();
     document.getElementById('shuffleOverlay').classList.add('hidden');
+    document.getElementById('helpModal').classList.add('hidden');
     document.getElementById('settingsModal').classList.add('hidden');
     document.getElementById('statsModal').classList.add('hidden');
     OutOfChips.hide();
@@ -3491,6 +3739,7 @@ const Flow = {
     Game.phase = 'betting';
     Render.clearResult();
     Render.renderAll();
+    Persist.save();
 
     document.getElementById('tableWrap').classList.add('hidden');
     document.getElementById('homeScreen').classList.remove('hidden');
@@ -3676,6 +3925,7 @@ const OutOfChips = {
     this.hide();
     Game.bankroll = Rules.startBankroll;
     Render.renderAll();
+    Persist.save();
   }
 };
 
@@ -3762,10 +4012,39 @@ const ChipDrag = {
    guards every other async chain in the app, so leaving mid-hand or
    mid-quiz cleanly abandons whatever was in flight.
    --------------------------------------------------------------------------- */
+// Difficulty: how many seats are dealt and how fast (a multiplier on the
+// shared deal interval — 1 = DEAL_INTERVAL_MS).
+const TRAINING_LEVELS = {
+  1: {name: 'Easy',   seats: [2],             pace: 1},
+  2: {name: 'Medium', seats: [1, 2, 3],       pace: 0.8},
+  3: {name: 'Hard',   seats: [0, 1, 2, 3, 4], pace: 0.6}
+};
 const CountTraining = {
   active: false,
   handsPlayed: 0,
   nextQuizAt: 0,
+  level: 1,
+  asked: 0, correct: 0, streak: 0, best: 0,
+  levelDef(){ return TRAINING_LEVELS[this.level] || TRAINING_LEVELS[1]; },
+  pace(ms){ return Math.round(ms * this.levelDef().pace); },
+  setLevel(n){
+    if (!TRAINING_LEVELS[n]) return;
+    this.level = n;
+    this.renderBar();
+    Persist.save();
+  },
+  statsLine(){
+    const acc = this.asked ? Math.round(this.correct / this.asked * 100) + '%' : '–';
+    return `Streak ${this.streak} · Best ${this.best} · Accuracy ${acc}`;
+  },
+  renderBar(){
+    document.querySelectorAll('#trainingBar [data-level]').forEach(b => {
+      const on = Number(b.dataset.level) === this.level;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+    document.getElementById('trainingStats').textContent = this.statsLine();
+  },
 
   enter(){
     document.getElementById('homeScreen').classList.add('hidden');
@@ -3786,6 +4065,8 @@ const CountTraining = {
     this.active = true;
     this.handsPlayed = 0;
     this.nextQuizAt = this.randomQuizInterval();
+    this.asked = 0; this.correct = 0; this.streak = 0;
+    this.renderBar();
     this.runLoop();
   },
   // Called unconditionally from Flow.goHome() — a no-op if this mode
@@ -3807,7 +4088,7 @@ const CountTraining = {
       if (!this.active || epoch !== Game.epoch) return;
       await this.playHand(epoch);
       if (!this.active || epoch !== Game.epoch) return;
-      await sleep(1800); // let the result banner sit before moving on
+      await sleep(this.pace(1800)); // let the result banner sit before moving on
       if (!this.active || epoch !== Game.epoch) return;
 
       this.handsPlayed++;
@@ -3834,12 +4115,17 @@ const CountTraining = {
     Game.dealerCards = [];
     Game.dealerHoleRevealed = false;
     Render.clearResult();
-    const h = Game.newHand([], 0);
-    Game.hands = [h];
+    const seats = this.levelDef().seats;
+    const hands = seats.map(seat => {
+      const hh = Game.newHand([], 0);
+      if (seats.length > 1) hh.seat = seat; // one seat keeps the centred solo layout
+      return hh;
+    });
+    Game.hands = hands;
     Game.activeHandIndex = -1;
     Render.renderAll();
 
-    const DEAL_DELAY = Timing.interval();
+    const DEAL_DELAY = this.pace(Timing.interval());
     const dealNext = async (arr, faceUp) => {
       await sleep(DEAL_DELAY);
       if (!this.active || epoch !== Game.epoch) return false;
@@ -3847,15 +4133,15 @@ const CountTraining = {
       Render.renderAll();
       return true;
     };
-    if (!(await dealNext(h.cards, true))) return;           // 1. player card
-    if (!(await dealNext(Game.dealerCards, true))) return;  // 2. dealer up-card, face up
-    if (!(await dealNext(h.cards, true))) return;            // 3. player card
-    if (!(await dealNext(Game.dealerCards, false))) return;  // 4. dealer hole card, face down
+    for (const h of hands) if (!(await dealNext(h.cards, true))) return; // 1. a card to each seat
+    if (!(await dealNext(Game.dealerCards, true))) return;               // 2. dealer up-card, face up
+    for (const h of hands) if (!(await dealNext(h.cards, true))) return; // 3. a second card to each seat
+    if (!(await dealNext(Game.dealerCards, false))) return;              // 4. dealer hole card, face down
     await sleep(Timing.landWait()); // the hole card lands before it can flip
     if (!this.active || epoch !== Game.epoch) return;
 
     // Auto-stand immediately — no decisions are ever offered in this mode.
-    h.status = HandUtil.isBlackjack(h.cards) ? 'blackjack' : 'stood';
+    hands.forEach(h => { h.status = HandUtil.isBlackjack(h.cards) ? 'blackjack' : 'stood'; });
     Render.renderAll();
 
     Game.dealerHoleRevealed = true;
@@ -3871,19 +4157,26 @@ const CountTraining = {
       dealCardTo(Game.dealerCards, true);
       Render.renderDealer();
       Render.renderCount();
-      await sleep(Timing.interval()); // same pace as every other dealt card
+      await sleep(this.pace(Timing.interval())); // same pace as every other dealt card
       if (!this.active || epoch !== Game.epoch) return;
     }
-    this.resolveHand(h);
+    this.resolveHands(hands);
   },
-  resolveHand(h){
+  resolveHands(hands){
     const dTotal = HandUtil.compute(Game.dealerCards).total;
     const dBust = dTotal > 21;
-    const pTotal = HandUtil.compute(h.cards).total;
-    let text, cls;
-    if (dBust || pTotal > dTotal){ text = dBust ? 'You Win — Dealer Busts' : 'You Win'; cls = 'win'; }
-    else if (pTotal < dTotal){ text = 'Dealer Wins'; cls = 'lose'; }
-    else { text = 'Push'; cls = 'push'; }
+    let text = '', cls = 'push';
+    hands.forEach(h => {
+      const pTotal = HandUtil.compute(h.cards).total;
+      h.result = (dBust || pTotal > dTotal) ? 'win' : (pTotal < dTotal ? 'lose' : 'push');
+    });
+    if (hands.length === 1){
+      const r = hands[0].result;
+      text = r === 'win' ? (dBust ? 'You Win — Dealer Busts' : 'You Win') : (r === 'lose' ? 'Dealer Wins' : 'Push');
+      cls = r;
+    } else {
+      text = dBust ? 'Dealer Busts' : 'Dealer ' + dTotal;
+    }
     Render.renderAll();
     Render.renderResult(text, cls);
   },
@@ -3891,7 +4184,14 @@ const CountTraining = {
   // never rejects, so runLoop()'s `await` always continues cleanly even
   // if goHome() aborts mid-quiz (the epoch/active checks right after every
   // await in runLoop handle that).
-  runQuiz(epoch){
+  runQuiz(epoch, kind){
+    if (kind !== 'running' && kind !== 'true') kind = Rand.int(3) === 0 ? 'true' : 'running';
+    const decks = decksRemainingRounded(Game.shoe.remainingCount());
+    const prompt = document.getElementById('quizPrompt');
+    prompt.textContent = kind === 'true'
+      ? `About ${decks} deck${decks === 1 ? '' : 's'} remain. What's the TRUE count (running ÷ decks, nearest whole number)?`
+      : 'What\u2019s the current running count?';
+    document.getElementById('quizStats').textContent = this.statsLine();
     return new Promise((resolve) => {
       const modal = document.getElementById('countQuizModal');
       const input = document.getElementById('quizInput');
@@ -3923,12 +4223,24 @@ const CountTraining = {
       const onSubmit = () => {
         if (!this.active || epoch !== Game.epoch){ finish(); return; }
         const guess = Math.round(Number(input.value)) || 0;
-        const actual = CountState.running;
-        const correct = guess === actual;
+        const result = this.checkAnswer(kind, guess, CountState.running, decks);
+        const correct = result.correct;
         const sign = (n) => (n >= 0 ? '+' : '') + n;
-        feedback.textContent = correct
-          ? `✓ Correct! The running count is ${sign(actual)}.`
-          : `✗ Not quite — the running count is ${sign(actual)} (you guessed ${sign(guess)}).`;
+        if (kind === 'true'){
+          const tcText = sign(Number(result.tc.toFixed(1)));
+          feedback.textContent = correct
+            ? `✓ Correct! RC ${sign(CountState.running)} ÷ ${decks} decks = TC ${tcText}.`
+            : `✗ Not quite — RC ${sign(CountState.running)} ÷ ${decks} decks = TC ${tcText} (you said ${sign(guess)}).`;
+        } else {
+          feedback.textContent = correct
+            ? `✓ Correct! The running count is ${sign(CountState.running)}.`
+            : `✗ Not quite — the running count is ${sign(CountState.running)} (you guessed ${sign(guess)}).`;
+        }
+        this.asked++;
+        if (correct){ this.correct++; this.streak++; } else this.streak = 0;
+        if (this.streak > this.best){ this.best = this.streak; Persist.save(); }
+        document.getElementById('quizStats').textContent = this.statsLine();
+        this.renderBar();
         feedback.classList.remove('hidden');
         feedback.classList.add(correct ? 'correct' : 'incorrect');
         stepper.classList.add('hidden');
@@ -3939,6 +4251,13 @@ const CountTraining = {
       submitBtn.addEventListener('click', onSubmit);
       continueBtn.addEventListener('click', finish);
     });
+  },
+  // Running count: exact. True count: running ÷ the stated decks, and any
+  // whole number within 0.5 of it is right (so x.5 accepts both neighbours).
+  checkAnswer(kind, guess, running, decks){
+    if (kind !== 'true') return {correct: guess === running};
+    const tc = running / decks;
+    return {correct: Math.abs(guess - tc) <= 0.5 + 1e-9, tc};
   }
 };
 
@@ -4084,19 +4403,25 @@ const Advisor = {
     if (Game.phase !== 'player-turn') return null;
     const h = Game.hands[Game.activeHandIndex];
     if (!h || !Game.dealerCards.length) return null;
+    const input = this.adviceInput(opts);
+    const snap = this.snapshot();
+    const data = await Engine.advise(input);
+    if (this.snapshot() !== snap) return null;
+    data.comp = input.comp;
+    return data;
+  },
+  // The engine request for the active hand's current state (also used by
+  // the strategy coach).
+  adviceInput(opts = {}){
+    const h = Game.hands[Game.activeHandIndex];
     const comp = Game.unseenComposition();
     const {total, softAces} = HandUtil.compute(h.cards);
     const legal = Game.legalActions();
-    const input = {
+    return {
       total, softAces, upGroup: Game.dealerCards[0].group, comp, legal,
       pairGroup: legal.split ? h.cards[0].group : null, nCards: h.cards.length,
       rules: Engine.rulesSnapshot(), withOutcomes: !!opts.outcomes, withBook: !!opts.book
     };
-    const snap = this.snapshot();
-    const data = await Engine.advise(input);
-    if (this.snapshot() !== snap) return null;
-    data.comp = comp;
-    return data;
   },
   snapshot(){
     const h = Game.hands[Game.activeHandIndex];
@@ -4228,6 +4553,7 @@ const UI = {
   init(){
     // The hole-card flip transition is scaled from DEAL_FLIGHT_MS too.
     document.documentElement.style.setProperty('--flip-ms', Timing.flip() + 'ms');
+    Persist.restore();
     Look.setTheme(Look.theme);
     Render.renderLettering();
     UI.buildHomeFan();
@@ -4256,6 +4582,7 @@ const UI = {
       Render.renderAll();
       document.getElementById('tableWrap').classList.remove('hidden');
       Engine.warmStrategy();
+      if (Game.bankroll < TABLE_MIN_BET) OutOfChips.show(); // a saved bankroll that ran dry
     });
     document.getElementById('countTrainingBtn').addEventListener('click', () => { Sound.ensureCtx(); CountTraining.enter(); });
     document.getElementById('homeBtn').addEventListener('click', () => Flow.goHome());
@@ -4304,12 +4631,10 @@ const UI = {
     document.getElementById('panelCloseBtn').addEventListener('click', () => Advisor.close());
     // Keyboard shortcut "B" does the same thing the hint button does —
     // ignored while typing in a field.
-    document.addEventListener('keydown', (e) => {
-      if (e.key !== 'b' && e.key !== 'B') return;
-      const tag = document.activeElement && document.activeElement.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-      Advisor.blink();
-    });
+    Keys.init();
+    document.getElementById('helpCloseBtn').addEventListener('click', () => Modal.close(document.getElementById('helpModal')));
+    document.querySelectorAll('#trainingBar [data-level]').forEach(b =>
+      b.addEventListener('click', () => CountTraining.setLevel(Number(b.dataset.level))));
     // Count is a momentary 2-second peek, not a persistent toggle.
     document.getElementById('countPeekBtn').addEventListener('click', () => CountPeek.show());
     // Service-worker update toast (see SWUpdateToast / the registration
@@ -4330,6 +4655,7 @@ const UI = {
       document.getElementById('optSound').checked = !Sound.muted;
       document.getElementById('optInsurance').checked = Rules.offerInsurance;
       document.getElementById('optHideTotals').checked = Rules.hideTotals;
+      document.getElementById('optCoach').checked = Coach.feedback;
       document.getElementById('optDecks').value = Rules.decks;
       document.getElementById('optH17').checked = Rules.h17;
       document.getElementById('optDAS').checked = Rules.das;
@@ -4348,27 +4674,34 @@ const UI = {
     document.getElementById('optSound').addEventListener('change', (e) => {
       Sound.muted = !e.target.checked;
       Sound.ensureCtx();
+      Persist.save();
     });
     document.getElementById('optInsurance').addEventListener('change', (e) => {
       Rules.offerInsurance = e.target.checked;
+      Persist.save();
     });
     document.getElementById('optHideTotals').addEventListener('change', (e) => {
       Rules.hideTotals = e.target.checked;
       Render.renderAll();
+      Persist.save();
+    });
+    document.getElementById('optCoach').addEventListener('change', (e) => {
+      Coach.feedback = e.target.checked;
+      Persist.save();
     });
     document.getElementById('optPen').addEventListener('input', (e) => {
       document.getElementById('optPenVal').textContent = e.target.value;
     });
     document.getElementById('settingsCloseBtn').addEventListener('click', () => Modal.close(settingsModal));
-    document.querySelectorAll('.seg-tab').forEach(tab => tab.addEventListener('click', () => {
-      document.querySelectorAll('.seg-tab').forEach(t => {
+    document.querySelectorAll('.seg-tab[data-tab]').forEach(tab => tab.addEventListener('click', () => {
+      document.querySelectorAll('.seg-tab[data-tab]').forEach(t => {
         const on = t === tab;
         t.classList.toggle('active', on);
         t.setAttribute('aria-selected', String(on));
         document.getElementById(t.dataset.tab).classList.toggle('hidden', !on);
       });
     }));
-    document.getElementById('optTheme').addEventListener('change', (e) => Look.setTheme(e.target.value));
+    document.getElementById('optTheme').addEventListener('change', (e) => { Look.setTheme(e.target.value); Persist.save(); });
     document.getElementById('settingsApplyBtn').addEventListener('click', () => {
       Rules.decks = Number(document.getElementById('optDecks').value);
       Rules.h17 = document.getElementById('optH17').checked;
@@ -4386,6 +4719,8 @@ const UI = {
       Game.dealerCards = [];
       Engine.clearMemo();
       Fx.clear();
+      Stats.series = [];
+      Persist.save();
       Modal.close(settingsModal);
       Render.clearResult();
       Render.renderAll();
@@ -4395,24 +4730,61 @@ const UI = {
     // stats modal
     const statsModal = document.getElementById('statsModal');
     document.getElementById('statsBtn').addEventListener('click', () => {
-      const grid = document.getElementById('statsGrid');
-      const edge = Stats.wagered > 0 ? (-Stats.netUnits / Stats.wagered * 100) : 0;
-      grid.innerHTML = `
-        <div><b>${Stats.hands}</b>Hands played</div>
-        <div><b>${Stats.wins}</b>Wins</div>
-        <div><b>${Stats.losses}</b>Losses</div>
-        <div><b>${Stats.pushes}</b>Pushes</div>
-        <div><b>${Stats.blackjacks}</b>Blackjacks</div>
-        <div><b>${Stats.netUnits>=0?'+':''}$${Stats.netUnits.toFixed(0)}</b>Net</div>
-        <div style="grid-column:1/-1;"><b>${edge.toFixed(2)}%</b>Realized house edge</div>
-      `;
+      UI.renderStats();
       Modal.open(statsModal);
     });
     document.getElementById('statsCloseBtn').addEventListener('click', () => Modal.close(statsModal));
-    document.getElementById('statsResetBtn').addEventListener('click', () => { Stats.reset(); document.getElementById('statsBtn').click(); });
+    document.getElementById('statsResetBtn').addEventListener('click', () => { Stats.reset(); Persist.save(); UI.renderStats(); });
 
     Game.init();
+    Persist.restoreBankroll();
     Render.renderAll();
+  },
+  renderStats(){
+    const grid = document.getElementById('statsGrid');
+    const edge = Stats.wagered > 0 ? (-Stats.netUnits / Stats.wagered * 100) : 0;
+    const optPct = Stats.decisions ? (Stats.optimal / Stats.decisions * 100).toFixed(1) + '%' : '–';
+    const money = n => (n < 0 ? '−$' : (n > 0 ? '+$' : '$')) + Math.abs(n).toLocaleString(undefined, {maximumFractionDigits: 1});
+    grid.innerHTML = `
+      <div><b>${Stats.hands}</b>Hands</div>
+      <div><b>${Stats.wins} / ${Stats.losses} / ${Stats.pushes}</b>Win / Lose / Push</div>
+      <div><b>${Stats.blackjacks}</b>Blackjacks</div>
+      <div><b>${money(Stats.netUnits)}</b>Net</div>
+      <div><b>${edge.toFixed(2)}%</b>Realized house edge</div>
+      <div><b>${Game.bankroll.toLocaleString()}</b>Bankroll</div>
+      <div><b>${optPct}</b>Optimal decisions <small>(${Stats.optimal}/${Stats.decisions})</small></div>
+      <div><b>${Stats.evLost.toFixed(2)}</b>Total EV given up (units)</div>
+      <div><b>${CountTraining.best}</b>Best count streak</div>
+    `;
+    // Bankroll sparkline (inline SVG).
+    const spark = document.getElementById('statsSpark');
+    const pts = Stats.series;
+    if (pts.length < 2){
+      spark.innerHTML = '<div class="spark-empty">Play a couple of rounds to see your bankroll trend.</div>';
+    } else {
+      const W = 300, H = 50, min = Math.min(...pts), max = Math.max(...pts), span = (max - min) || 1;
+      const x = i => (i / (pts.length - 1) * W).toFixed(1);
+      const y = v => (H - (v - min) / span * H).toFixed(1);
+      const line = pts.map((v, i) => x(i) + ',' + y(v)).join(' ');
+      const up = pts[pts.length - 1] >= pts[0];
+      const col = up ? 'var(--win)' : 'var(--lose)';
+      spark.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Bankroll from ${pts[0]} to ${pts[pts.length - 1]}">
+        <line x1="0" y1="${y(pts[0])}" x2="${W}" y2="${y(pts[0])}" stroke="rgba(255,255,255,.18)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke"/>
+        <polyline points="0,${H} ${line} ${W},${H}" fill="${up ? 'rgba(61,220,132,.12)' : 'rgba(255,93,93,.12)'}" stroke="none"/>
+        <polyline points="${line}" fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+      </svg>`;
+    }
+    // Last 20 hands, newest first.
+    const log = document.getElementById('handLog');
+    if (!Stats.log.length){
+      log.innerHTML = '<div class="none">No hands yet.</div>';
+    } else {
+      log.innerHTML = Stats.log.slice().reverse().map(e => {
+        const cls = e.net > 0 ? 'w' : (e.net < 0 ? 'l' : 'p');
+        const net = (e.net > 0 ? '+' : (e.net < 0 ? '−' : '±')) + Math.abs(e.net);
+        return `<div class="lg ${cls}" title="${e.r}: bet $${e.bet}, net ${net}"><small>${e.r}</small><b>${net}</b><small>$${e.bet}</small></div>`;
+      }).join('');
+    }
   },
   // Home screen: a slow-swaying fan of cards behind the title.
   buildHomeFan(){
@@ -4441,7 +4813,7 @@ const UI = {
       b.title = d.label;
       b.setAttribute('aria-checked', String(key === Look.back));
       b.innerHTML = cardBackSVG(key);
-      b.addEventListener('click', () => Look.setBack(key));
+      b.addEventListener('click', () => { Look.setBack(key); Persist.save(); });
       picker.appendChild(b);
     });
   }
