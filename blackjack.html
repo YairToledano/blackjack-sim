@@ -567,6 +567,20 @@ body::before{
 }
 #tableNote.show{opacity:1;transform:translate(-50%,-50%) scale(1);}
 
+/* Auto Deal pill switch — lives in the footer so it stays visible for the
+   whole round, not only while betting. */
+.pill-toggle{
+  display:inline-flex;align-items:center;gap:7px;cursor:pointer;
+  font-family:var(--sans);font-size:.72rem;font-weight:600;letter-spacing:.04em;color:#cfd8cf;
+  background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:3px 10px 3px 4px;
+  transition:background .2s,border-color .2s,color .2s;
+}
+.pill-knob{width:26px;height:15px;border-radius:999px;background:rgba(255,255,255,.18);position:relative;transition:background .2s;}
+.pill-knob::after{content:"";position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;background:#e8e2d0;transition:transform .2s;}
+.pill-toggle[aria-checked="true"]{color:var(--gold-light);border-color:var(--gold);background:rgba(212,175,55,.14);}
+.pill-toggle[aria-checked="true"] .pill-knob{background:var(--gold);}
+.pill-toggle[aria-checked="true"] .pill-knob::after{transform:translateX(11px);}
+
 /* Containment: a card landing or a hand total changing re-lays out only the
    felt (or the control strip), never the whole page. The felt already clips
    its content (overflow:hidden), so paint containment changes nothing visible. */
@@ -731,6 +745,9 @@ body::before{
   <div class="footer-bar">
     <div>Bankroll: <b>$<span id="bankrollTxt">0</span></b></div>
     <div>Bet: <b>$<span id="currentBetTxt">0</span></b></div>
+    <button class="pill-toggle" id="autoDealBtn" role="switch" aria-checked="false" title="Re-bet and deal automatically after each round">
+      <span class="pill-knob" aria-hidden="true"></span>Auto Deal
+    </button>
   </div>
 </div>
 
@@ -1926,6 +1943,7 @@ const Timing = {
   interval(){ return this.reduced() ? 70 : DEAL_INTERVAL_MS; },
   // Hole-card flip: 1.5x a card flight (the original 900ms flip vs 600ms flight).
   flip(){ return Math.round(DEAL_FLIGHT_MS * 1.5); },
+  autoDealDelay(){ return AUTO_DEAL_DELAY_MS; },
   // Time for a just-dealt card to finish its flight.
   landWait(){ return this.reduced() ? 0 : DEAL_FLIGHT_MS; },
   // Wait after starting the hole-card flip before the dealer acts, so the
@@ -2479,6 +2497,7 @@ const Flow = {
       .concat(botSeats.map((seat, i) => ({ seat, amt: TABLE_MIN_BET, botNumber: i + 1 })))
       .sort((a, b) => a.seat - b.seat);
     const totalBet = Game.playerSeats.reduce((s, seat) => s + Game.seatBetAmount(seat), 0);
+    AutoDeal.remember();
     Game.bankroll -= totalBet;
     Game.dealerCards = [];
     Game.dealerHoleRevealed = false;
@@ -2878,8 +2897,11 @@ const Flow = {
     // proposed next bet is always affordable.
     TableSeats.trimToBankroll();
     if (Game.bankroll < TABLE_MIN_BET){
+      AutoDeal.set(false);
       const ep = Game.epoch;
-      setTimeout(() => { if (ep === Game.epoch) OutOfChips.show(); }, prefersReducedMotion() ? 200 : 1400);
+      setTimeout(() => { if (ep === Game.epoch) OutOfChips.show(); }, Timing.reduced() ? 200 : 1400);
+    } else if (AutoDeal.on){
+      AutoDeal.schedule();
     }
     // Seats/chips and the just-finished hands are deliberately left as-is:
     // each seat's bet automatically proposes the same bet again next round
@@ -2981,15 +3003,18 @@ const TableSeats = {
     Render.renderAll();
     return true;
   },
-  // Removes chips (largest seat's top chip first) until the player's kept
-  // bets fit the bankroll. A seat left with no chips goes back to Empty.
+  // Removes chips (the largest chip of the largest seat first, so as much of
+  // the bet as possible survives) until the player's kept bets fit the
+  // bankroll. A seat left with no chips goes back to Empty.
   trimToBankroll(){
     let committed = Flow.committedBets();
     while (committed > Game.bankroll){
       let seat = -1, max = 0;
       Game.playerSeats.forEach(s => { const a = Game.seatBetAmount(s); if (a > max){ max = a; seat = s; } });
       if (seat < 0) break;
-      committed -= Game.seatChips[seat].pop();
+      const chips = Game.seatChips[seat];
+      const big = chips.indexOf(Math.max(...chips));
+      committed -= chips.splice(big, 1)[0];
       if (!Game.seatChips[seat].length) Game.seats[seat] = 'empty';
       Game.recomputePlayerSeats();
     }
@@ -2999,6 +3024,80 @@ const TableSeats = {
     Game.seats = ['empty', 'empty', 'empty', 'empty', 'empty'];
     Game.seatChips = [[], [], [], [], []];
     Game.playerSeats = [];
+  }
+};
+
+/* ---------------------------------------------------------------------------
+   AUTO DEAL — after a round fully settles, wait ~1.3s, then re-place the
+   SAME player bet at each seat that had one (bots keep their seats) and
+   deal the next round. The switch is read fresh when the timer fires, so
+   turning it off mid-round is respected. Bankroll rules still apply: a bet
+   that no longer fits is trimmed to what fits (or the table minimum) with
+   a note; if nothing is affordable, Auto Deal turns itself off and the
+   Out of chips overlay shows. It only ever fires from a settled 'betting'
+   state — never during insurance, a pending split or any unresolved hand.
+   --------------------------------------------------------------------------- */
+const AUTO_DEAL_DELAY_MS = 1300;
+const AutoDeal = {
+  on: false,
+  lastBets: null, // seat index -> chips array (player seats of the last dealt round)
+  set(on){
+    this.on = !!on;
+    const btn = document.getElementById('autoDealBtn');
+    if (btn) btn.setAttribute('aria-checked', this.on ? 'true' : 'false');
+    // Turned on while a settled table is waiting: start right away.
+    if (this.on && Game.phase === 'betting' && Game.hands.length && Game.hands.every(h => h.result != null)) this.schedule();
+  },
+  remember(){
+    this.lastBets = Game.seats.map((s, i) => (s === 'player' ? Game.seatChips[i].slice() : null));
+  },
+  schedule(){
+    const epoch = Game.epoch;
+    setTimeout(() => this.fire(epoch), Timing.autoDealDelay());
+  },
+  modalOpen(){
+    return ['settingsModal', 'statsModal', 'countQuizModal', 'outOfChipsModal', 'helpModal']
+      .some(id => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); });
+  },
+  settled(){
+    return Game.mode === 'normal' && Game.phase === 'betting' &&
+      Game.hands.length > 0 && Game.hands.every(h => h.result != null) &&
+      !document.getElementById('tableWrap').classList.contains('hidden');
+  },
+  fire(epoch){
+    if (epoch !== Game.epoch || !this.on || !this.settled()) return;
+    if (this.modalOpen()){ // wait for the player to close it, then go
+      setTimeout(() => this.fire(epoch), 300);
+      return;
+    }
+    if (!this.lastBets || !this.lastBets.some(Boolean)){
+      if (!Game.hasAnyConfiguredSeat()) return; // nothing to re-deal
+    } else {
+      this.lastBets.forEach((chips, seat) => {
+        if (!chips) return;
+        Game.seatChips[seat] = chips.slice();
+        Game.seats[seat] = 'player';
+      });
+      Game.recomputePlayerSeats();
+    }
+    if (Game.bankroll < TABLE_MIN_BET){
+      this.set(false);
+      OutOfChips.show();
+      Render.renderAll();
+      return;
+    }
+    if (Flow.committedBets() > Game.bankroll){
+      TableSeats.trimToBankroll();
+      if (!Game.playerSeats.length && this.lastBets){
+        const seat = this.lastBets.findIndex(Boolean);
+        Game.seatChips[seat] = [TABLE_MIN_BET];
+        Game.seats[seat] = 'player';
+        Game.recomputePlayerSeats();
+      }
+      Notice.show('Bet reduced to fit your bankroll');
+    }
+    Render.renderAll();
+    Flow.deal();
   }
 };
 
@@ -3606,6 +3705,7 @@ const UI = {
     });
     document.getElementById('countTrainingBtn').addEventListener('click', () => { Sound.ensureCtx(); CountTraining.enter(); });
     document.getElementById('homeBtn').addEventListener('click', () => Flow.goHome());
+    document.getElementById('autoDealBtn').addEventListener('click', () => { Sound.ensureCtx(); AutoDeal.set(!AutoDeal.on); });
     document.getElementById('oocRebuyBtn').addEventListener('click', () => OutOfChips.rebuy());
     document.getElementById('oocHomeBtn').addEventListener('click', () => { OutOfChips.hide(); Flow.goHome(); });
     // Each seat's drop zone: tap toggles Bot/Empty (a no-op while it has a
