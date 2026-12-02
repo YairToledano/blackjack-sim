@@ -287,7 +287,7 @@ body::before{
    CARD SVG
    ============================================================ */
 .card-slot{width:70px;height:98px;position:relative;perspective:600px;filter:drop-shadow(0 4px 8px rgba(0,0,0,.5));}
-.card-inner{width:100%;height:100%;position:relative;transform-style:preserve-3d;transition:transform .9s cubic-bezier(.65,.05,.36,1);}
+.card-inner{width:100%;height:100%;position:relative;transform-style:preserve-3d;transition:transform var(--flip-ms,675ms) cubic-bezier(.65,.05,.36,1);}
 .card-face,.card-back-face{position:absolute;inset:0;backface-visibility:hidden;border-radius:7px;overflow:hidden;}
 .card-back-face{transform:rotateY(180deg);}
 .card-slot.flipped .card-inner{transform:rotateY(180deg);}
@@ -1429,6 +1429,12 @@ if (typeof importScripts === 'function'){
 
 <script>
 'use strict';
+// DEAL SPEED — tune these two by hand. Every card movement in the game
+// (initial deal, hits, splits, bots, dealer draws, Count Training) reads
+// them through Timing below; the hole-card flip and the bot decision pause
+// are scaled from them.
+const DEAL_FLIGHT_MS = 450;    // how long one card flies
+const DEAL_INTERVAL_MS = 750;  // start-to-start time between cards
 /* ==========================================================================================
    VEGAS STRIP BLACKJACK — single-file implementation
    Modules: Rand -> Cards -> Shoe -> Hand -> Dealer -> EV (exact composition-dependent engine)
@@ -1908,30 +1914,28 @@ function makeCubicBezier(x1, y1, x2, y2){
   };
 }
 const dealEase = makeCubicBezier(0.16, 1, 0.3, 1);
-// How long each individual card's own flight animation takes (see
-// Render.dealCardArc).
-const CARD_FLIGHT_MS = 600;
-// Shared pacing for ALL card-dealing motion — initial deal, hits, splits,
-// and dealer draws all read from this one place, so the whole game feels
-// consistent rather than some moments fast and others slow.
-//
-// Every call site (deal()'s DEAL_DELAY, doSplit()'s DELAY, and the
-// dealer-turn step()) uses this as a `sleep`/`setTimeout` gap that's
-// awaited BEFORE dealing the next card — i.e. measured from when the
-// PREVIOUS card started flying, not from when it landed. To get an actual
-// ~550ms pause AFTER a card lands and BEFORE the next one starts, this
-// therefore has to cover the full CARD_FLIGHT_MS flight plus the pause on
-// top of it (700ms flight + 550ms pause = 1250ms between successive
-// dealCardTo() calls) — using 550ms alone here would still leave cards
-// overlapping (starting ~150ms before the previous one even lands).
-// Reduced-motion keeps things fast since the arc itself is skipped there.
-const CARD_LANDING_PAUSE_MS = 450;
-function cardDealDelay(){ return prefersReducedMotion() ? 70 : CARD_FLIGHT_MS + CARD_LANDING_PAUSE_MS; }
+// TIMING — the one shared source of pacing for every card movement, derived
+// from DEAL_FLIGHT_MS / DEAL_INTERVAL_MS at the top of this script.
+// interval() is START-TO-START: each call site sleeps interval() and then
+// deals the next card, so the gap is measured from when the previous card
+// started flying (cards overlap in the air whenever flight > interval).
+// Reduced motion skips the arc, so its pacing stays short.
+const Timing = {
+  reduced(){ return prefersReducedMotion(); },
+  flight(){ return DEAL_FLIGHT_MS; },
+  interval(){ return this.reduced() ? 70 : DEAL_INTERVAL_MS; },
+  // Hole-card flip: 1.5x a card flight (the original 900ms flip vs 600ms flight).
+  flip(){ return Math.round(DEAL_FLIGHT_MS * 1.5); },
+  // Time for a just-dealt card to finish its flight.
+  landWait(){ return this.reduced() ? 0 : DEAL_FLIGHT_MS; },
+  // Wait after starting the hole-card flip before the dealer acts, so the
+  // flip always finishes first.
+  flipWait(){ return this.reduced() ? 0 : this.flip() + 50; },
+  // Pause before a bot's decision executes — never shorter than a card
+  // flight, so a bot never acts before its previous card has landed.
+  botPause(){ return this.reduced() ? 70 : Math.max(DEAL_FLIGHT_MS, Math.round(DEAL_INTERVAL_MS * 0.6)); }
+};
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-// Pause between a bot's decision being determined (the EV computation) and
-// it visibly executing (the Hit/Stand/etc. button-press equivalent), so a
-// bot's turn reads as a followable beat rather than instantly resolving.
-function botDecisionPauseMs(){ return prefersReducedMotion() ? 70 : 500; }
 
 /* ---------------------------------------------------------------------------
    SOUND — a short "card snap/slide" landing sound, synthesized entirely
@@ -2045,14 +2049,15 @@ const Render = {
     } else {
       card._animated = true;
       if (prefersReducedMotion()){
-        // Reduced motion: skip the arc, but still play the landing sound —
-        // synced to roughly when the (much shorter) fallback settle happens.
+        // Reduced motion: skip the arc, but still play the landing sound at
+        // the moment the short fallback settle actually ends. The class is
+        // then dropped so moving the element later (a split) can't replay it.
         slot.classList.add('deal-fallback');
-        // Drop the class once played so moving the element later (a split)
-        // can't replay the entrance.
-        slot.addEventListener('animationend', () => slot.classList.remove('deal-fallback'), {once: true});
+        slot.addEventListener('animationend', () => {
+          slot.classList.remove('deal-fallback');
+          Sound.playCardLand();
+        }, {once: true});
         slot.style.transform = `rotate(${card._restRot}deg)`;
-        setTimeout(() => Sound.playCardLand(), 150);
       } else {
         slot.style.transform = `rotate(${card._restRot}deg)`;
         slot.style.opacity = '0';
@@ -2077,7 +2082,7 @@ const Render = {
     const fromRot = 22 + dealIndex * 5;
     const ctrlX = fromX * 0.45;          // bezier control point, pulled well
     const ctrlY = fromY * 0.55 - 50;     // above the straight line for a visible swoop
-    const duration = CARD_FLIGHT_MS;
+    const duration = Timing.flight();
     const start = performance.now();
     // Own compositor layer only while flying, so moving it never repaints the felt.
     el.style.willChange = 'transform, opacity';
@@ -2488,7 +2493,7 @@ const Flow = {
     Game.activeHandIndex = 0;
     Render.renderAll();
 
-    const DEAL_DELAY = cardDealDelay(); // shared pacing — see cardDealDelay()
+    const DEAL_DELAY = Timing.interval(); // shared pacing — see Timing.interval()
     for (const h of Game.hands){                 // 1. first card, one per occupied seat in seat order
       await sleep(DEAL_DELAY);
       if (epoch !== Game.epoch) return;
@@ -2509,6 +2514,11 @@ const Flow = {
     if (epoch !== Game.epoch) return;
     dealCardTo(Game.dealerCards, false);          // 4. dealer hole card, face down (unseen -> not counted yet)
     Render.renderAll();
+    // Let the hole card land before anything can act on it — otherwise an
+    // immediate reveal (a player natural, or an instant stand) would start
+    // flipping it mid-flight.
+    await sleep(Timing.landWait());
+    if (epoch !== Game.epoch) return;
 
     const upGroup = Game.dealerCards[0].group;
     if (upGroup === 0 && Rules.offerInsurance){
@@ -2556,7 +2566,7 @@ const Flow = {
       setTimeout(() => {
         if (epoch !== Game.epoch) return; // see Game.epoch — abandoned via goHome()
         this.settleAllVsDealerBlackjack();
-      }, prefersReducedMotion() ? 0 : 950);
+      }, Timing.flipWait());
       return;
     }
     // No dealer blackjack: insurance bet (if any) is lost, already
@@ -2678,7 +2688,7 @@ const Flow = {
     h.status = 'active';
     Render.renderAll();
     const epoch = Game.epoch; // see Game.epoch — aborts if goHome() runs mid-split
-    await sleep(cardDealDelay());
+    await sleep(Timing.interval());
     if (epoch !== Game.epoch) return;
     dealCardTo(h.cards, true);
     if (h.isSplitAces && !Rules.hitSplitAces){
@@ -2718,7 +2728,7 @@ const Flow = {
       // the air — see below), and executes once both are done — so a slow
       // computation never freezes the table, and a fast one still reads
       // as a followable beat.
-      const pause = sleep(botDecisionPauseMs());
+      const pause = sleep(Timing.botPause());
       const data = await (prefetched || Advisor.compute());
       prefetched = null;
       await pause;
@@ -2789,12 +2799,12 @@ const Flow = {
       dealCardTo(Game.dealerCards, true);
       Render.renderDealer();
       Render.renderCount();
-      setTimeout(step, cardDealDelay()); // same pace as every other dealt card
+      setTimeout(step, Timing.interval()); // same pace as every other dealt card
     };
-    // Give the hole-card flip (see .card-inner transition, ~900ms) time to
+    // Give the hole-card flip (see .card-inner transition, Timing.flip()) time to
     // fully finish before the dealer's first hit, so the reveal and the
     // draw never overlap/feel rushed.
-    setTimeout(step, prefersReducedMotion() ? cardDealDelay() : 950);
+    setTimeout(step, Timing.reduced() ? Timing.interval() : Timing.flipWait());
   },
   settle(){
     Game.phase = 'settled';
@@ -3097,7 +3107,7 @@ const ChipDrag = {
    current Hi-Lo running count (CountState.running, the exact same figure
    the normal game's count peek/badge already track) before continuing.
 
-   Deliberately reuses dealCardTo/cardDealDelay/HandUtil/CountEngine/
+   Deliberately reuses dealCardTo/Timing/HandUtil/CountEngine/
    Render.renderDealer/renderHands/renderResult/renderShoe wholesale —
    the ONLY new logic here is this mode's own tiny scheduling loop (deal ->
    auto-stand -> dealer plays out -> resolve -> pause -> repeat, with the
@@ -3180,7 +3190,7 @@ const CountTraining = {
     Game.activeHandIndex = -1;
     Render.renderAll();
 
-    const DEAL_DELAY = cardDealDelay();
+    const DEAL_DELAY = Timing.interval();
     const dealNext = async (arr, faceUp) => {
       await sleep(DEAL_DELAY);
       if (!this.active || epoch !== Game.epoch) return false;
@@ -3192,6 +3202,8 @@ const CountTraining = {
     if (!(await dealNext(Game.dealerCards, true))) return;  // 2. dealer up-card, face up
     if (!(await dealNext(h.cards, true))) return;            // 3. player card
     if (!(await dealNext(Game.dealerCards, false))) return;  // 4. dealer hole card, face down
+    await sleep(Timing.landWait()); // the hole card lands before it can flip
+    if (!this.active || epoch !== Game.epoch) return;
 
     // Auto-stand immediately — no decisions are ever offered in this mode.
     h.status = HandUtil.isBlackjack(h.cards) ? 'blackjack' : 'stood';
@@ -3201,7 +3213,7 @@ const CountTraining = {
     CountEngine.reveal(Game.dealerCards[1]);
     Render.revealHoleCard();
     Render.renderCount();
-    await sleep(prefersReducedMotion() ? 0 : 950); // let the hole-card flip finish, same pacing as the normal game
+    await sleep(Timing.flipWait()); // let the hole-card flip finish, same pacing as the normal game
     if (!this.active || epoch !== Game.epoch) return;
     for (;;){
       const {total, softAces} = HandUtil.compute(Game.dealerCards);
@@ -3210,7 +3222,7 @@ const CountTraining = {
       dealCardTo(Game.dealerCards, true);
       Render.renderDealer();
       Render.renderCount();
-      await sleep(cardDealDelay()); // same pace as every other dealt card
+      await sleep(Timing.interval()); // same pace as every other dealt card
       if (!this.active || epoch !== Game.epoch) return;
     }
     this.resolveHand(h);
@@ -3565,6 +3577,8 @@ const Advisor = {
    --------------------------------------------------------------------------- */
 const UI = {
   init(){
+    // The hole-card flip transition is scaled from DEAL_FLIGHT_MS too.
+    document.documentElement.style.setProperty('--flip-ms', Timing.flip() + 'ms');
     Engine.init();
     Render.renderChipRack();
     ChipDrag.init();
