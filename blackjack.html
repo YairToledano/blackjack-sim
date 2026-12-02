@@ -591,6 +591,280 @@ body::before{
    keeps each one's inner SVG layout from ever touching its surroundings. */
 .card-slot,.seat-drop-zone{contain:size layout style;}
 #swUpdateToast:hover{background:rgba(212,175,55,.18);}
+
+/* ==========================================================================================
+   VISUAL REDESIGN — themes, padded rail, woven felt, printed lettering, seat plates, 3D
+   chips, card polish, feedback effects, button system, home screen and modals. Appended
+   last so it refines the base rules above instead of rewriting them. Original art only.
+   ========================================================================================== */
+:root, html[data-theme="green"]{
+  --felt-dark:#04150c; --felt:#0c3d24; --felt-light:#17673b; --glow:#1a6640;
+  --rail:#3b2416; --rail-hi:#6e472b; --rail-lo:#1c1009; --brass:#c19a45; --brass-soft:rgba(193,154,69,.5);
+  --letter:rgba(240,212,128,.42); --label:rgba(243,217,138,.8);
+}
+html[data-theme="blue"]{
+  --felt-dark:#030a17; --felt:#0b2346; --felt-light:#1b4277; --glow:#1b3f6e;
+  --rail:#2b1e19; --rail-hi:#5a3d2e; --rail-lo:#130c09; --brass:#c2a76c; --brass-soft:rgba(194,167,108,.5);
+  --letter:rgba(222,206,150,.42); --label:rgba(226,214,170,.82);
+}
+html[data-theme="burgundy"]{
+  --felt-dark:#170306; --felt:#4a0f1c; --felt-light:#7a2434; --glow:#6a1c2b;
+  --rail:#23150f; --rail-hi:#4e3224; --rail-lo:#0f0805; --brass:#c79d4b; --brass-soft:rgba(199,157,75,.5);
+  --letter:rgba(244,208,132,.42); --label:rgba(246,214,150,.82);
+}
+:root{ --gold-dim:rgba(212,175,55,.5); --glass:rgba(255,255,255,.07); --glass-brd:rgba(255,255,255,.16); }
+body{
+  background:
+    radial-gradient(ellipse at 50% -10%, var(--glow) 0%, transparent 60%),
+    radial-gradient(circle at 50% 50%, var(--felt-light) 0%, var(--felt) 45%, var(--felt-dark) 100%);
+}
+body::before{mix-blend-mode:normal;opacity:.025;} /* no full-screen blend: it repainted every frame */
+:focus-visible{outline:2px solid var(--gold-light);outline-offset:2px;}
+
+/* ---- Rail + felt ---- */
+.rail{
+  flex:1 1 auto;min-height:0;display:flex;position:relative;padding:9px;border-radius:30px;
+  background:radial-gradient(120% 150% at 50% 0%, var(--rail-hi) 0%, var(--rail) 42%, var(--rail-lo) 100%);
+  box-shadow:inset 0 2px 1px rgba(255,255,255,.2), inset 0 -5px 9px rgba(0,0,0,.6), 0 14px 32px rgba(0,0,0,.6);
+}
+.rail::before{content:"";position:absolute;inset:4px;border-radius:26px;border:1px dashed rgba(255,226,180,.17);pointer-events:none;}
+.felt{
+  flex:1 1 auto;min-width:0;border-radius:22px;
+  background:
+    repeating-linear-gradient(45deg, rgba(255,255,255,.024) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(-45deg, rgba(0,0,0,.07) 0 1px, transparent 1px 3px),
+    radial-gradient(ellipse at 50% 26%, var(--felt-light) 0%, var(--felt) 55%, var(--felt-dark) 100%);
+  box-shadow:0 0 0 2px var(--brass), 0 0 0 3px rgba(0,0,0,.55), inset 0 0 90px rgba(0,0,0,.62), inset 0 0 18px rgba(0,0,0,.4);
+}
+.felt::after{border-color:var(--brass-soft);border-width:1.5px;}
+.zone-label{color:var(--label);letter-spacing:.35em;}
+.player-zone > .zone-label{display:none;}
+.hand-total{background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.06);color:#f6e6b4;font-variant-numeric:tabular-nums;white-space:nowrap;}
+
+/* Printed lettering along the arc */
+.felt-lettering{position:absolute;left:4%;top:23%;width:92%;height:31%;z-index:1;pointer-events:none;overflow:visible;}
+.felt-lettering text{font-family:var(--serif);fill:var(--letter);}
+.lt-main{font-size:40px;font-weight:700;letter-spacing:.16em;}
+.lt-sub{font-size:25px;letter-spacing:.14em;}
+.lt-ins{font-size:19px;letter-spacing:.3em;}
+@media (max-width:560px){
+  .felt-lettering{left:12%;width:76%;}
+  .lt-main{font-size:52px;letter-spacing:.06em;}
+  .lt-sub{font-size:33px;letter-spacing:.02em;}
+  .lt-ins{display:none;}
+}
+@media (max-width:340px), (max-height:560px){ .felt-lettering{display:none;} }
+
+/* Card shoe (cards fly out of it) */
+.shoe-box{
+  position:absolute;top:10px;right:14px;width:48px;height:34px;z-index:2;border-radius:6px 6px 4px 4px;
+  background:linear-gradient(180deg,#2a1a10,#120a05);border:1px solid var(--brass-soft);
+  box-shadow:0 4px 10px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.12);transform:rotate(-8deg);
+}
+.shoe-box i{position:absolute;left:6px;right:6px;top:-6px;height:14px;border-radius:2px;
+  background:repeating-linear-gradient(45deg,#7a1420 0 3px,#962033 3px 6px);border:1px solid #d4af37;}
+@media (max-width:480px){ .shoe-box{width:36px;height:26px;top:8px;right:9px;} }
+
+/* "Shuffling..." */
+.shuffle-overlay{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  background:radial-gradient(ellipse at center, rgba(0,0,0,.45), rgba(0,0,0,.15) 70%);font-family:var(--serif);color:var(--gold-light);
+  letter-spacing:.2em;font-size:.95rem;text-shadow:0 2px 6px #000;}
+.riffle{position:relative;width:96px;height:60px;}
+.riffle i{position:absolute;top:8px;width:34px;height:48px;border-radius:4px;border:1px solid #d4af37;
+  background:repeating-linear-gradient(45deg,#7a1420 0 3px,#962033 3px 6px);box-shadow:0 2px 4px rgba(0,0,0,.5);}
+.riffle i:nth-child(-n+3){left:4px;animation:riffleL .6s ease-in-out infinite alternate;}
+.riffle i:nth-child(n+4){right:4px;animation:riffleR .6s ease-in-out infinite alternate;}
+.riffle i:nth-child(2),.riffle i:nth-child(5){animation-delay:.1s;}
+.riffle i:nth-child(3),.riffle i:nth-child(6){animation-delay:.2s;}
+@keyframes riffleL{from{transform:rotate(-14deg) translateX(0);}to{transform:rotate(4deg) translateX(24px) translateY(-3px);}}
+@keyframes riffleR{from{transform:rotate(14deg) translateX(0);}to{transform:rotate(-4deg) translateX(-24px) translateY(-3px);}}
+
+/* Hint buttons on the felt's right edge */
+.felt > .hint-cluster{position:absolute;right:10px;top:36%;z-index:6;}
+@media (max-width:560px){ .felt > .hint-cluster{right:6px;top:29%;} }
+
+/* ---- Dealt hands: an arc on wide screens, two rows on narrow ones. End seats are
+   anchored by their outer edge so they grow inward and never clip. ---- */
+.seat-hand-arc{height:176px;}
+.seat-hand-col[data-seat-pos="0"]{left:1.5%;transform:none;bottom:46px;}
+.seat-hand-col[data-seat-pos="4"]{left:auto;right:1.5%;transform:none;bottom:46px;}
+.seat-hand-col[data-seat-pos="1"],.seat-hand-col[data-seat-pos="3"]{bottom:16px;}
+@media (max-height:720px){
+  .seat-hand-arc{height:150px;}
+  .seat-hand-col[data-seat-pos="0"],.seat-hand-col[data-seat-pos="4"]{bottom:34px;}
+  .seat-hand-col[data-seat-pos="1"],.seat-hand-col[data-seat-pos="3"]{bottom:12px;}
+}
+@media (max-width:560px){
+  .seat-hand-arc{height:226px;}
+  .cards .card-slot{margin-left:-30px;}
+  .seat-hand-col[data-seat-pos="0"],.seat-hand-col[data-seat-pos="4"]{bottom:auto;top:0;}
+  .seat-hand-col[data-seat-pos="1"]{left:21%;bottom:0;}
+  .seat-hand-col[data-seat-pos="2"]{bottom:0;}
+  .seat-hand-col[data-seat-pos="3"]{left:79%;bottom:0;}
+}
+.hand-group{padding:5px 5px 3px;border-radius:12px;}
+.hand-group.is-active{box-shadow:0 0 0 2px var(--gold-light), 0 0 24px 5px rgba(212,175,55,.42);background:rgba(212,175,55,.07);}
+.hand-tag{top:-9px;padding:1px 8px 1px 7px;border-radius:7px;font-size:.55rem;letter-spacing:.14em;white-space:nowrap;
+  background:linear-gradient(180deg,#f4d98a,#c99a2e);color:#2a1d00;box-shadow:0 2px 4px rgba(0,0,0,.45);z-index:3;}
+.hand-group.is-bot .hand-tag{background:linear-gradient(180deg,#c9d8ea,#7d94b3);color:#0e1a2a;}
+
+/* ---- Betting circles + seat plates ---- */
+.seat-arc{height:150px;}
+.seat-arc [data-seat-pos="0"],.seat-arc [data-seat-pos="4"]{bottom:76px;}
+.seat-arc [data-seat-pos="1"],.seat-arc [data-seat-pos="3"]{bottom:26px;}
+.seat-drop-zone{
+  border:2px dashed var(--brass-soft);
+  background:radial-gradient(circle at 50% 40%, rgba(255,255,255,.06), rgba(0,0,0,.28) 70%);
+  box-shadow:inset 0 2px 6px rgba(0,0,0,.45);
+}
+.seat-drop-zone.state-player{border:2px solid var(--gold);box-shadow:inset 0 2px 6px rgba(0,0,0,.45), 0 0 14px rgba(212,175,55,.35);}
+.seat-drop-zone.state-bot{border:2px solid #8fa8c8;background:radial-gradient(circle at 50% 40%, rgba(143,168,200,.22), rgba(0,0,0,.28) 70%);}
+.seat-drop-zone.state-bot::before{content:"🤖";font-size:1.25rem;opacity:.85;}
+.seat-bet-total{position:absolute;bottom:-2px;left:50%;transform:translateX(-50%);font-size:.68rem;font-weight:700;
+  background:rgba(0,0,0,.65);border-radius:6px;padding:0 4px;z-index:2;}
+.seat-drop-zone:not(.state-player) .seat-bet-total{display:none;}
+.seat-plate{display:flex;align-items:center;gap:4px;margin-top:3px;padding:1px 7px 1px 2px;border-radius:999px;
+  background:linear-gradient(180deg,rgba(0,0,0,.55),rgba(0,0,0,.35));border:1px solid rgba(255,255,255,.1);
+  font-size:.55rem;letter-spacing:.14em;text-transform:uppercase;color:#bfc7bd;white-space:nowrap;}
+.seat-plate b{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;
+  background:linear-gradient(180deg,#f4d98a,#b88a22);color:#231700;font-size:.55rem;letter-spacing:0;}
+.seat-plate.state-player{color:var(--gold-light);border-color:rgba(212,175,55,.6);}
+.seat-plate.state-bot{color:#c3d3e6;border-color:rgba(143,168,200,.5);}
+.seat-plate.state-bot b{background:linear-gradient(180deg,#d5e1ef,#7d94b3);color:#0e1a2a;}
+@media (max-height:720px){
+  .seat-arc{height:118px;}
+  .seat-arc [data-seat-pos="0"],.seat-arc [data-seat-pos="4"]{bottom:56px;}
+  .seat-arc [data-seat-pos="1"],.seat-arc [data-seat-pos="3"]{bottom:18px;}
+}
+@media (max-width:480px){
+  .seat-arc{height:112px;}
+  .seat-arc [data-seat-pos="0"],.seat-arc [data-seat-pos="4"]{bottom:52px;}
+  .seat-arc [data-seat-pos="1"],.seat-arc [data-seat-pos="3"]{bottom:16px;}
+  .seat-plate{font-size:.5rem;letter-spacing:.08em;}
+  .seat-drop-zone.state-bot::before{font-size:1rem;}
+}
+
+/* ---- 3D chips: an edge band + soft shadow under every chip ---- */
+.chip3d{border-radius:50%;box-shadow:0 2px 0 var(--edge,#111), 0 3px 0 rgba(0,0,0,.35), 0 5px 7px rgba(0,0,0,.45);}
+.chip3d svg{display:block;width:100%;height:100%;}
+.chip-btn{border-radius:50%;}
+.chip-btn svg{filter:none;border-radius:50%;box-shadow:0 3px 0 var(--edge,#111), 0 6px 0 var(--edge2,#000), 0 9px 10px rgba(0,0,0,.5);}
+.chip-btn:hover svg{box-shadow:0 3px 0 var(--edge,#111), 0 6px 0 var(--edge2,#000), 0 12px 14px rgba(0,0,0,.55);}
+#chipDragGhost{border-radius:50%;}
+
+/* ---- Cards ---- */
+.card-face{background:linear-gradient(155deg,#fffdf7 0%,#f7f1e2 55%,#ece3cc 100%);}
+.card-slot{filter:drop-shadow(0 3px 5px rgba(0,0,0,.45));transition:filter .25s ease;}
+.card-slot.in-flight{filter:drop-shadow(0 16px 14px rgba(0,0,0,.5));}
+
+/* ---- Buttons ---- */
+.btn{
+  border-radius:999px;border:1px solid var(--glass-brd);color:#f6f0df;
+  background:linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,.03));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.16), 0 2px 7px rgba(0,0,0,.35);
+  transition:background .15s, border-color .15s, transform .08s, box-shadow .15s, filter .15s;
+}
+.btn:hover:not(:disabled){background:linear-gradient(180deg, rgba(255,255,255,.2), rgba(255,255,255,.06));border-color:rgba(255,255,255,.3);}
+.btn:active:not(:disabled){transform:translateY(1px) scale(.98);box-shadow:inset 0 2px 5px rgba(0,0,0,.45);}
+.btn.primary{background:linear-gradient(180deg,#f8e19a 0%,#d9b443 55%,#b88b22 100%);color:#261a00;border-color:#efd27a;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.65), 0 3px 12px rgba(212,175,55,.32);}
+.btn.primary:hover:not(:disabled){filter:brightness(1.06);background:linear-gradient(180deg,#f8e19a 0%,#d9b443 55%,#b88b22 100%);}
+.btn.primary:active:not(:disabled){box-shadow:inset 0 2px 5px rgba(90,60,0,.5);}
+.btn.danger{border-color:rgba(255,120,120,.45);color:#ffd9d9;}
+.btn.ghost{background:rgba(255,255,255,.04);}
+.btn:disabled{opacity:.32;}
+.icon-btn{border-radius:999px;background:var(--glass);border-color:var(--glass-brd);display:inline-flex;align-items:center;gap:5px;}
+.icon-btn:active{box-shadow:inset 0 2px 4px rgba(0,0,0,.45);}
+.hint-btn{box-shadow:inset 0 1px 0 rgba(255,255,255,.6), 0 3px 8px rgba(0,0,0,.45);}
+
+/* ---- Top bar & footer typography ---- */
+.brand{letter-spacing:.04em;}
+.brand small{color:var(--label);}
+@media (max-width:640px){
+  .topbar{flex-direction:row;flex-wrap:wrap;align-items:center;gap:5px 6px;}
+  .topbar-right{display:contents;}
+  .brand{order:0;flex:1 1 auto;min-width:0;}
+  .topbar-buttons{order:1;width:auto;margin-left:auto;gap:6px;}
+  .topbar-buttons .icon-btn{flex:0 0 auto;}
+  .shoe-info{order:2;flex:1 1 auto;}
+  #countPeekBtn{order:3;}
+  #countBadge{order:4;}
+  .btn-label{display:none;}
+}
+@media (max-width:480px){ .brand small{display:none;} .brand{font-size:1.08rem;white-space:nowrap;} }
+.footer-bar{align-items:center;gap:14px;}
+.stat-chip{display:flex;flex-direction:column;align-items:center;line-height:1.05;}
+.stat-chip small{font-family:var(--sans);font-size:.55rem;letter-spacing:.2em;text-transform:uppercase;color:var(--label);}
+.stat-chip b{font-family:var(--serif);font-size:1.12rem;color:#fff8e4;font-variant-numeric:tabular-nums;}
+@media (max-width:480px){ .stat-chip b{font-size:.98rem;} .footer-bar{gap:10px;} }
+
+/* ---- Result banner & win celebration ---- */
+.result-banner{font-size:1.3rem;letter-spacing:.04em;padding:5px 22px;border-radius:999px;
+  background:linear-gradient(180deg, rgba(0,0,0,.72), rgba(0,0,0,.55));border:1px solid rgba(212,175,55,.55);}
+.result-banner.celebrate{animation:bannerGlow 1.4s ease-out 1;}
+@keyframes bannerGlow{0%{box-shadow:0 0 0 rgba(212,175,55,0);}30%{box-shadow:0 0 28px 6px rgba(212,175,55,.55);}100%{box-shadow:0 0 0 rgba(212,175,55,0);}}
+#fxLayer{position:fixed;inset:0;pointer-events:none;z-index:300;overflow:hidden;}
+.fx-chip{position:absolute;width:26px;height:26px;margin:-13px 0 0 -13px;}
+.spark{position:absolute;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;
+  background:radial-gradient(circle,#fff7cf 0%,#e7c45a 60%,rgba(231,196,90,0) 100%);animation:spark .9s ease-out forwards;}
+@keyframes spark{0%{transform:translate(0,0) scale(1);opacity:1;}100%{transform:translate(var(--dx),var(--dy)) scale(.4);opacity:0;}}
+
+/* ---- Home screen ---- */
+#homeScreen{gap:20px;overflow:hidden;}
+.home-fan{position:absolute;left:50%;top:calc(50% - 108px);width:0;height:0;z-index:0;pointer-events:none;}
+.home-fan .fan-card{position:absolute;left:-58px;top:-150px;width:116px;height:162px;transform-origin:50% 135%;
+  transform:rotate(var(--r));opacity:.16;filter:drop-shadow(0 8px 14px rgba(0,0,0,.6));
+  animation:fanSway 7s ease-in-out infinite alternate;animation-delay:var(--d);}
+.home-fan .fan-card svg{width:100%;height:100%;display:block;border-radius:8px;}
+.home-fan .fan-card.face svg{background:linear-gradient(155deg,#fffdf7,#ece3cc);}
+@keyframes fanSway{from{transform:rotate(var(--r));}to{transform:rotate(calc(var(--r) + 4deg)) translateY(-4px);}}
+.home-title{position:relative;z-index:1;}
+.home-actions{position:relative;z-index:1;gap:12px;}
+.home-card{
+  display:flex;align-items:center;gap:14px;width:min(360px, 88vw);padding:14px 18px;text-align:left;cursor:pointer;
+  border-radius:16px;border:1px solid var(--glass-brd);color:#f6f0df;font-family:var(--sans);
+  background:linear-gradient(180deg, rgba(255,255,255,.1), rgba(0,0,0,.25));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.14), 0 8px 22px rgba(0,0,0,.45);
+  transition:transform .15s, border-color .15s, box-shadow .15s;
+}
+.home-card:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.3);}
+.home-card:active{transform:translateY(1px) scale(.99);box-shadow:inset 0 2px 6px rgba(0,0,0,.45);}
+.home-card.primary{border-color:#e2c46c;background:linear-gradient(180deg, rgba(243,217,138,.22), rgba(120,90,20,.25));}
+.home-card-icon{font-size:1.7rem;width:44px;height:44px;flex:0 0 44px;display:flex;align-items:center;justify-content:center;border-radius:12px;background:rgba(0,0,0,.3);}
+.home-card-text b{display:block;font-family:var(--serif);font-size:1.12rem;color:var(--gold-light);}
+.home-card-text small{display:block;font-size:.74rem;color:#cdd5cc;margin-top:2px;}
+.home-footnote{position:relative;z-index:1;font-size:.7rem;color:var(--label);text-align:center;}
+.home-footnote kbd{font-family:var(--sans);border:1px solid var(--glass-brd);border-radius:4px;padding:0 4px;}
+
+/* ---- Modals: smooth open/close, tidy fields ---- */
+.modal-overlay:not(.hidden){animation:overlayIn .2s ease both;}
+.modal-overlay:not(.hidden) .modal{animation:modalIn .24s cubic-bezier(.2,.9,.3,1.15) both;}
+.modal-overlay.closing{animation:overlayOut .18s ease both;}
+.modal-overlay.closing .modal{animation:modalOut .18s ease both;}
+@keyframes overlayIn{from{opacity:0;}to{opacity:1;}}
+@keyframes overlayOut{from{opacity:1;}to{opacity:0;}}
+@keyframes modalIn{from{opacity:0;transform:translateY(10px) scale(.96);}to{opacity:1;transform:none;}}
+@keyframes modalOut{from{opacity:1;transform:none;}to{opacity:0;transform:translateY(6px) scale(.97);}}
+.modal{background:linear-gradient(180deg,#141b1a,#0c1211);border:1px solid rgba(212,175,55,.45);border-radius:18px;
+  box-shadow:0 24px 60px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.06);padding:18px 20px;max-height:92vh;}
+.modal h2{font-size:1.15rem;margin-bottom:10px;}
+.field-row{padding:8px 0;}
+.field-note{font-size:.72rem;color:#9fb0a0;margin:8px 0 0;}
+.seg-tabs{display:flex;gap:4px;padding:3px;border-radius:999px;background:rgba(0,0,0,.35);border:1px solid var(--glass-brd);margin-bottom:6px;}
+.seg-tab{flex:1;border:0;border-radius:999px;padding:6px 8px;background:transparent;color:#cfd8cf;font-weight:600;font-size:.78rem;cursor:pointer;font-family:var(--sans);}
+.seg-tab.active{background:linear-gradient(180deg,#f3d98a,#c99a2e);color:#241a00;}
+.back-picker{display:flex;gap:8px;}
+.back-opt{width:30px;height:42px;padding:0;border-radius:5px;border:2px solid transparent;background:none;cursor:pointer;}
+.back-opt svg{width:100%;height:100%;display:block;}
+.back-opt[aria-checked="true"]{border-color:var(--gold-light);box-shadow:0 0 10px rgba(212,175,55,.5);}
+@media (max-width:480px){
+  .modal{padding:14px 14px;}
+  .field-row{padding:6px 0;font-size:.82rem;}
+}
+@media (prefers-reduced-motion: reduce){
+  .home-fan .fan-card{animation:none;}
+  .riffle i{animation:none !important;}
+}
 </style>
 </head>
 <body>
@@ -606,11 +880,22 @@ body::before{
      here from mid-game (the topbar's 🏠 Home button) is handled by
      Flow.goHome(), which also stops Count Training's loop if it was running. -->
 <div id="homeScreen" class="full-screen-felt hidden">
-  <div class="loading-logo">♠ Vegas Strip Blackjack<small>6-DECK &middot; S17 &middot; DAS &middot; LATE SURRENDER</small></div>
-  <div class="home-actions">
-    <button class="btn primary home-btn" id="playTableBtn">🃏 Play at the Table</button>
-    <button class="btn ghost home-btn" id="countTrainingBtn">🔢 Count Training</button>
+  <!-- Decorative fan of cards behind the title (original art, built in JS). -->
+  <div class="home-fan" id="homeFan" aria-hidden="true"></div>
+  <div class="home-title">
+    <div class="loading-logo">♠ Vegas Strip Blackjack<small id="homeRulesLine">6-DECK &middot; S17 &middot; DAS &middot; LATE SURRENDER</small></div>
   </div>
+  <div class="home-actions">
+    <button class="home-card primary" id="playTableBtn">
+      <span class="home-card-icon" aria-hidden="true">🃏</span>
+      <span class="home-card-text"><b>Play at the Table</b><small>Up to 5 seats, bots, exact-EV hints</small></span>
+    </button>
+    <button class="home-card" id="countTrainingBtn">
+      <span class="home-card-icon" aria-hidden="true">🔢</span>
+      <span class="home-card-text"><b>Count Training</b><small>Hi-Lo practice with quick quizzes</small></span>
+    </button>
+  </div>
+  <div class="home-footnote">Practice chips only &middot; no real money &middot; press <kbd>?</kbd> at the table for shortcuts</div>
 </div>
 
 <div class="wrap hidden" id="tableWrap">
@@ -626,14 +911,38 @@ body::before{
       <button class="mini-toggle" id="countPeekBtn" title="Peek at the count for 2 seconds">👁 Count</button>
       <span class="count-badge hidden" id="countBadge">RC 0 / TC 0.0</span>
       <div class="topbar-buttons">
-        <button class="icon-btn" id="homeBtn" title="Return to the home screen">🏠 Home</button>
-        <button class="icon-btn" id="statsBtn">📊 Stats</button>
-        <button class="icon-btn" id="settingsBtn" title="Settings &amp; preferences">☰</button>
+        <button class="icon-btn" id="homeBtn" title="Return to the home screen" aria-label="Home"><span aria-hidden="true">🏠</span><span class="btn-label">Home</span></button>
+        <button class="icon-btn" id="statsBtn" title="Session stats" aria-label="Stats"><span aria-hidden="true">📊</span><span class="btn-label">Stats</span></button>
+        <button class="icon-btn" id="settingsBtn" title="Settings &amp; preferences" aria-label="Settings"><span aria-hidden="true">☰</span></button>
       </div>
     </div>
   </div>
 
+  <div class="rail">
   <div class="felt">
+    <!-- Printed table lettering along an arc (text set by Render.renderLettering). -->
+    <svg class="felt-lettering" viewBox="0 0 1000 260" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      <defs>
+        <path id="arcOuter" d="M 90 40 Q 500 220 910 40"/>
+        <path id="arcInner" d="M 170 112 Q 500 272 830 112"/>
+      </defs>
+      <text class="lt-main"><textPath href="#arcOuter" startOffset="50%" text-anchor="middle">BLACKJACK PAYS 3 TO 2</textPath></text>
+      <text class="lt-sub"><textPath href="#arcInner" startOffset="50%" text-anchor="middle" id="letterDealerRule">DEALER MUST STAND ON ALL 17s</textPath></text>
+      <text class="lt-ins" x="500" y="244" text-anchor="middle">&#9670; INSURANCE PAYS 2 TO 1 &#9670;</text>
+    </svg>
+    <!-- Card shoe: every dealt card flies out of it. -->
+    <div class="shoe-box" id="shoeBox" aria-hidden="true"><i></i></div>
+    <!-- "Shuffling..." overlay, shown when the cut card has been reached. -->
+    <div class="shuffle-overlay hidden" id="shuffleOverlay" aria-live="polite">
+      <div class="riffle"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <span>Shuffling&hellip;</span>
+    </div>
+    <!-- Hint controls, on the felt's right edge so they never sit on a hand:
+         💡 blinks the recommended action; 📊 opens the full odds panel. -->
+    <div class="hint-cluster">
+      <button class="hint-btn hidden" id="revealBtn" title="Blink the recommended move (B)" aria-label="Hint">💡</button>
+      <button class="hint-btn hidden" id="showOddsBtn" title="Show full odds &amp; explanation" aria-label="Show odds">📊</button>
+    </div>
     <div class="zone dealer-zone">
       <div class="zone-label">Dealer</div>
       <div class="cards" id="dealerCards"></div>
@@ -655,21 +964,6 @@ body::before{
            horizontal spot its bet was placed at, never a centered re-flow.
            Populated by Render.renderHands(). -->
       <div class="seat-hand-arc" id="seatHandArc"></div>
-      <!-- Compact hint cluster, overlaid near the top of the player zone
-           (not a far-screen-edge control) rather than flowed beside a
-           specific hand, since with 5 possible seats there's no single
-           fixed "beside" position any more. Visible whenever a hand is
-           active. The two controls are deliberately independent:
-             - revealBtn ("💡"): lightweight — ONLY blinks the recommended
-               action button. No panel.
-             - showOddsBtn ("📊"): opens/refreshes the full odds panel
-               (also blinks the same button, since the panel's own best-row
-               highlight is driven by the same data).
-           Both recompute fresh from the current hand on every click. -->
-      <div class="hint-cluster">
-        <button class="hint-btn hidden" id="revealBtn" title="Blink the recommended move">💡</button>
-        <button class="hint-btn hidden" id="showOddsBtn" title="Show full odds &amp; explanation">📊</button>
-      </div>
     </div>
 
     <!-- 5 table seats in a semicircular arc facing the dealer (positioned
@@ -687,38 +981,44 @@ body::before{
           <div class="seat-chips-in-play" id="seatChips0"></div>
           <div class="seat-bet-total" id="seatTotal0">Empty</div>
         </div>
-        <button class="seat-clear-btn hidden" id="seatClear0" title="Clear this seat">✕</button>
+        <button class="seat-clear-btn hidden" id="seatClear0" title="Clear this seat" aria-label="Clear seat 1">✕</button>
+        <div class="seat-plate" id="seatPlate0"><b>1</b><span id="seatState0">Empty</span></div>
       </div>
       <div class="seat-slot" data-seat-pos="1">
         <div class="seat-drop-zone" id="seatZone1" data-seat="1">
           <div class="seat-chips-in-play" id="seatChips1"></div>
           <div class="seat-bet-total" id="seatTotal1">Empty</div>
         </div>
-        <button class="seat-clear-btn hidden" id="seatClear1" title="Clear this seat">✕</button>
+        <button class="seat-clear-btn hidden" id="seatClear1" title="Clear this seat" aria-label="Clear seat 2">✕</button>
+        <div class="seat-plate" id="seatPlate1"><b>2</b><span id="seatState1">Empty</span></div>
       </div>
       <div class="seat-slot" data-seat-pos="2">
         <div class="seat-drop-zone" id="seatZone2" data-seat="2">
           <div class="seat-chips-in-play" id="seatChips2"></div>
           <div class="seat-bet-total" id="seatTotal2">Empty</div>
         </div>
-        <button class="seat-clear-btn hidden" id="seatClear2" title="Clear this seat">✕</button>
+        <button class="seat-clear-btn hidden" id="seatClear2" title="Clear this seat" aria-label="Clear seat 3">✕</button>
+        <div class="seat-plate" id="seatPlate2"><b>3</b><span id="seatState2">Empty</span></div>
       </div>
       <div class="seat-slot" data-seat-pos="3">
         <div class="seat-drop-zone" id="seatZone3" data-seat="3">
           <div class="seat-chips-in-play" id="seatChips3"></div>
           <div class="seat-bet-total" id="seatTotal3">Empty</div>
         </div>
-        <button class="seat-clear-btn hidden" id="seatClear3" title="Clear this seat">✕</button>
+        <button class="seat-clear-btn hidden" id="seatClear3" title="Clear this seat" aria-label="Clear seat 4">✕</button>
+        <div class="seat-plate" id="seatPlate3"><b>4</b><span id="seatState3">Empty</span></div>
       </div>
       <div class="seat-slot" data-seat-pos="4">
         <div class="seat-drop-zone" id="seatZone4" data-seat="4">
           <div class="seat-chips-in-play" id="seatChips4"></div>
           <div class="seat-bet-total" id="seatTotal4">Empty</div>
         </div>
-        <button class="seat-clear-btn hidden" id="seatClear4" title="Clear this seat">✕</button>
+        <button class="seat-clear-btn hidden" id="seatClear4" title="Clear this seat" aria-label="Clear seat 5">✕</button>
+        <div class="seat-plate" id="seatPlate4"><b>5</b><span id="seatState4">Empty</span></div>
       </div>
     </div>
   </div>
+  </div><!-- /.rail -->
 
   <div class="controls">
     <div class="chip-rack" id="chipRack"></div>
@@ -743,8 +1043,8 @@ body::before{
   </div>
 
   <div class="footer-bar">
-    <div>Bankroll: <b>$<span id="bankrollTxt">0</span></b></div>
-    <div>Bet: <b>$<span id="currentBetTxt">0</span></b></div>
+    <div class="stat-chip"><small>Bankroll</small><b>$<span id="bankrollTxt">0</span></b></div>
+    <div class="stat-chip"><small>Bet</small><b>$<span id="currentBetTxt">0</span></b></div>
     <button class="pill-toggle" id="autoDealBtn" role="switch" aria-checked="false" title="Re-bet and deal automatically after each round">
       <span class="pill-knob" aria-hidden="true"></span>Auto Deal
     </button>
@@ -756,6 +1056,7 @@ body::before{
      interferes with detecting which seat is underneath it. -->
 <div id="chipDragGhost" class="hidden"></div>
 <div id="tableNote" role="status" aria-live="polite"></div>
+<div id="fxLayer" aria-hidden="true"></div>
 
 <!-- OUT OF CHIPS — shown after settlement when the bankroll can no longer
      cover the table minimum. Rebuy resets the bankroll only (stats and the
@@ -785,13 +1086,25 @@ body::before{
 
 <!-- SETTINGS MODAL -->
 <div class="modal-overlay hidden" id="settingsModal">
-  <div class="modal">
-    <h2>Preferences</h2>
+  <div class="modal" role="dialog" aria-labelledby="settingsTitle">
+    <h2 id="settingsTitle">Settings</h2>
+    <div class="seg-tabs" role="tablist">
+      <button class="seg-tab active" role="tab" aria-selected="true" data-tab="prefsPane">Preferences</button>
+      <button class="seg-tab" role="tab" aria-selected="false" data-tab="rulesPane">Table Rules</button>
+    </div>
+    <div class="tab-pane" id="prefsPane">
+    <div class="field-row"><span>Table theme</span>
+      <select id="optTheme"><option value="green">Classic Green</option><option value="blue">Midnight Blue</option><option value="burgundy">Burgundy</option></select>
+    </div>
+    <div class="field-row"><span>Card back</span>
+      <div class="back-picker" id="backPicker" role="radiogroup" aria-label="Card back design"></div>
+    </div>
     <div class="field-row"><span>Sound</span><input type="checkbox" id="optSound" checked></div>
     <div class="field-row"><span>Insurance offer</span><input type="checkbox" id="optInsurance" checked></div>
     <div class="field-row"><span>Hide hand totals</span><input type="checkbox" id="optHideTotals"></div>
+    </div>
 
-    <h2>Table Rules</h2>
+    <div class="tab-pane hidden" id="rulesPane">
     <div class="field-row"><span>Number of decks</span>
       <select id="optDecks"><option>1</option><option>2</option><option>4</option><option selected>6</option><option>8</option></select>
     </div>
@@ -803,8 +1116,10 @@ body::before{
       <input type="range" id="optPen" min="50" max="90" value="75">
     </div>
     <div class="field-row"><span>Starting bankroll</span><input type="number" id="optBankroll" value="1000" min="100" step="100"></div>
+    <p class="field-note">Rule changes take effect with a fresh shoe and bankroll.</p>
+    </div>
     <div class="modal-actions">
-      <button class="btn ghost" id="settingsCloseBtn">Cancel</button>
+      <button class="btn ghost" id="settingsCloseBtn">Close</button>
       <button class="btn primary" id="settingsApplyBtn">Apply &amp; Reshuffle</button>
     </div>
     <div class="selftest" id="selftest">Verifying strategy engine…</div>
@@ -1579,6 +1894,8 @@ const Rules = {
 
 const CHIP_VALUES = [5, 25, 100, 500];
 const CHIP_COLORS = {5:'#a91d2e', 25:'#1a6b3a', 100:'#141414', 500:'#5b2a86'};
+// Darker edge bands give each chip visible thickness (see .chip3d).
+const CHIP_EDGE = {5:['#6e0f1b','#3d070e'], 25:['#0e4524','#062513'], 100:['#3a3a3a','#000'], 500:['#3a1658','#1d0a2e']};
 const TABLE_MIN_BET = CHIP_VALUES[0];
 
 /* ---------------------------------------------------------------------------
@@ -1824,55 +2141,108 @@ function cachedSVG(key, build){
   return s;
 }
 function cardFaceSVG(rank, suit){ return cachedSVG('f' + rank + suit, () => buildCardFaceSVG(rank, suit)); }
+// Original face-card medallions: a crown (K), a six-petal flower (Q) and a
+// curled plume (J), drawn in the suit colour inside a double-ruled frame.
+function faceEmblem(rank, color){
+  if (rank === 'K') return `
+    <path d="M31 66 L33 46 L41 56 L50 41 L59 56 L67 46 L69 66 Z" fill="${color}" opacity="0.88"/>
+    <rect x="30" y="66" width="40" height="6" rx="1.5" fill="${color}"/>
+    <circle cx="33" cy="45" r="2.4" fill="${color}"/><circle cx="50" cy="40" r="2.8" fill="${color}"/><circle cx="67" cy="45" r="2.4" fill="${color}"/>
+    <circle cx="41" cy="69" r="1.3" fill="#fff8e6"/><circle cx="50" cy="69" r="1.3" fill="#fff8e6"/><circle cx="59" cy="69" r="1.3" fill="#fff8e6"/>`;
+  if (rank === 'Q'){
+    let petals = '';
+    for (let i = 0; i < 6; i++) petals += `<ellipse cx="50" cy="45" rx="6" ry="11" transform="rotate(${i*60} 50 56)" fill="${color}" opacity="0.8"/>`;
+    return petals + `<circle cx="50" cy="56" r="5.5" fill="#fff8e6" stroke="${color}" stroke-width="1.6"/>`;
+  }
+  return `
+    <path d="M58 40 C40 44 34 58 40 74 C44 66 48 60 56 56 C50 62 46 68 44 76 C56 70 64 56 58 40 Z" fill="${color}" opacity="0.85"/>
+    <path d="M58 40 C52 52 48 62 43 76" fill="none" stroke="#fff8e6" stroke-width="1.1" opacity="0.8"/>
+    <circle cx="42" cy="77" r="2.2" fill="${color}"/>`;
+}
 function buildCardFaceSVG(rank, suit){
   const color = SUIT_COLOR[suit];
   const isFace = ['J','Q','K'].includes(rank);
   const isNum = !isFace && rank !== 'A';
   let center = '';
   if (rank === 'A'){
-    center = suitPath(suit, 50, 65, 2.6, color);
+    center = `<circle cx="50" cy="70" r="27" fill="none" stroke="${color}" stroke-width="0.8" opacity="0.25"/>` + suitPath(suit, 50, 65, 2.6, color);
   } else if (isNum){
     const pips = PIP_LAYOUTS[Number(rank)] || [];
-    center = pips.map(p => `<g transform="rotate(${p.rot?180:0} ${p.x} ${p.y})">${suitPath(suit, p.x, p.y, 1, color)}</g>`).join('');
+    center = pips.map(p => `<g transform="rotate(${p.rot?180:0} ${p.x} ${p.y})">${suitPath(suit, p.x, p.y, 1.05, color)}</g>`).join('');
   } else {
-    // face card: engraved-style monogram medallion
-    const letter = rank;
     center = `
-      <rect x="18" y="30" width="64" height="70" rx="6" fill="none" stroke="${color}" stroke-width="1.4" opacity="0.55"/>
-      <rect x="22" y="34" width="56" height="62" rx="4" fill="none" stroke="${color}" stroke-width="0.7" opacity="0.4"/>
-      <text x="50" y="72" text-anchor="middle" font-family="Georgia,serif" font-size="34" font-weight="700" fill="${color}" opacity="0.9">${letter}</text>
-      ${suitPath(suit, 50, 92, 1.5, color)}
-      ${suitPath(suit, 50, 40, 1.5, color)}
-    `;
+      <rect x="19" y="27" width="62" height="86" rx="7" fill="${color}" fill-opacity="0.05" stroke="${color}" stroke-width="1.3" opacity="0.6"/>
+      <rect x="23" y="31" width="54" height="78" rx="5" fill="none" stroke="${color}" stroke-width="0.6" opacity="0.45"/>
+      ${faceEmblem(rank, color)}
+      ${suitPath(suit, 50, 90, 1.25, color)}
+      <text x="50" y="106" text-anchor="middle" font-family="Georgia,serif" font-size="11" font-weight="700" letter-spacing="2" fill="${color}" opacity="0.75">${rank}</text>`;
   }
   const corner = (x,y,rot) => `
     <g transform="translate(${x},${y}) rotate(${rot})">
-      <text x="0" y="0" font-family="Georgia,serif" font-size="13" font-weight="700" fill="${color}" text-anchor="middle">${rank}</text>
-      ${suitPath(suit, 0, 13, 0.85, color)}
+      <text x="0" y="0" font-family="Georgia,serif" font-size="${rank === '10' ? 13 : 15}" font-weight="700" fill="${color}" text-anchor="middle"${rank === '10' ? ' letter-spacing="-1"' : ''}>${rank}</text>
+      ${suitPath(suit, 0, 11, 0.78, color)}
     </g>`;
   return `<svg viewBox="0 0 100 140" xmlns="http://www.w3.org/2000/svg">
-    <rect x="1" y="1" width="98" height="138" rx="7" fill="#faf7ee" stroke="#cfc7ae" stroke-width="1"/>
-    <rect x="4" y="4" width="92" height="132" rx="5" fill="none" stroke="${color}" stroke-opacity="0.12" stroke-width="1"/>
-    ${corner(12,14,0)}
-    ${corner(88,126,180)}
+    <rect x="0.75" y="0.75" width="98.5" height="138.5" rx="7" fill="none" stroke="#c9bf9f" stroke-width="1"/>
+    ${corner(11,17,0)}
+    ${corner(89,123,180)}
     ${center}
   </svg>`;
 }
 
-function cardBackSVG(){ return cachedSVG('back', buildCardBackSVG); }
-function buildCardBackSVG(){
+// Three original card-back designs. The chosen one is Look.back; every back
+// on the table is redrawn when it changes.
+const CARD_BACKS = {
+  classic: {label: 'Classic burgundy', bg: '#7a1420', ink: '#d4af37'},
+  royal:   {label: 'Royal navy',       bg: '#13284d', ink: '#d9c27a'},
+  emerald: {label: 'Emerald',          bg: '#0f4a35', ink: '#e7d9a8'}
+};
+// Each inserted copy gets its own pattern id: a url(#id) that resolved to a
+// copy inside a hidden screen (home fan, settings picker) would not paint.
+let _backUid = 0;
+function cardBackSVG(design){
+  const d = CARD_BACKS[design] ? design : Look.back;
+  const n = ++_backUid;
+  return cachedSVG('back' + d, () => buildCardBackSVG(d)).replace(/bp-(\w+)/g, 'bp-$1-' + n);
+}
+function buildCardBackSVG(design){
+  const {bg, ink} = CARD_BACKS[design];
+  const id = 'bp-' + design;
+  let pattern, centre;
+  if (design === 'royal'){
+    pattern = `<pattern id="${id}" width="14" height="14" patternUnits="userSpaceOnUse">
+        <rect width="14" height="14" fill="${bg}"/>
+        <path d="M7 1 L13 7 L7 13 L1 7 Z" fill="none" stroke="${ink}" stroke-width="0.8" opacity="0.6"/>
+        <path d="M7 4.5 L9.5 7 L7 9.5 L4.5 7 Z" fill="${ink}" opacity="0.45"/>
+      </pattern>`;
+    centre = `<path d="M50 50 L66 70 L50 90 L34 70 Z" fill="${bg}" stroke="${ink}" stroke-width="1.4"/>
+      <path d="M50 58 L58 70 L50 82 L42 70 Z" fill="${ink}" opacity="0.8"/>`;
+  } else if (design === 'emerald'){
+    pattern = `<pattern id="${id}" width="16" height="16" patternUnits="userSpaceOnUse">
+        <rect width="16" height="16" fill="${bg}"/>
+        <circle cx="8" cy="8" r="6" fill="none" stroke="${ink}" stroke-width="0.7" opacity="0.45"/>
+        <circle cx="0" cy="0" r="6" fill="none" stroke="${ink}" stroke-width="0.7" opacity="0.45"/>
+        <circle cx="16" cy="16" r="6" fill="none" stroke="${ink}" stroke-width="0.7" opacity="0.45"/>
+        <circle cx="16" cy="0" r="6" fill="none" stroke="${ink}" stroke-width="0.7" opacity="0.45"/>
+        <circle cx="0" cy="16" r="6" fill="none" stroke="${ink}" stroke-width="0.7" opacity="0.45"/>
+      </pattern>`;
+    let rays = '';
+    for (let i = 0; i < 8; i++) rays += `<ellipse cx="50" cy="60" rx="3" ry="8" transform="rotate(${i*45} 50 70)" fill="${ink}" opacity="0.75"/>`;
+    centre = `<circle cx="50" cy="70" r="18" fill="${bg}" stroke="${ink}" stroke-width="1.4"/>${rays}<circle cx="50" cy="70" r="3.5" fill="${bg}" stroke="${ink}" stroke-width="1"/>`;
+  } else {
+    pattern = `<pattern id="${id}" width="12" height="12" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
+        <rect width="12" height="12" fill="${bg}"/>
+        <circle cx="6" cy="6" r="2.1" fill="${ink}" opacity="0.55"/>
+      </pattern>`;
+    centre = `<circle cx="50" cy="70" r="17" fill="${bg}" stroke="${ink}" stroke-width="1.4"/>
+      <text x="50" y="76" text-anchor="middle" font-family="Georgia,serif" font-size="16" fill="${ink}">♠</text>`;
+  }
   return `<svg viewBox="0 0 100 140" xmlns="http://www.w3.org/2000/svg">
-    <rect x="1" y="1" width="98" height="138" rx="7" fill="#7a1420" stroke="#d4af37" stroke-width="1.5"/>
-    <rect x="7" y="7" width="86" height="126" rx="4" fill="none" stroke="#d4af37" stroke-width="1"/>
-    <defs>
-      <pattern id="bp" width="12" height="12" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">
-        <rect width="12" height="12" fill="#7a1420"/>
-        <circle cx="6" cy="6" r="2.1" fill="#d4af37" opacity="0.55"/>
-      </pattern>
-    </defs>
-    <rect x="10" y="10" width="80" height="120" rx="3" fill="url(#bp)"/>
-    <circle cx="50" cy="70" r="17" fill="#7a1420" stroke="#d4af37" stroke-width="1.4"/>
-    <text x="50" y="76" text-anchor="middle" font-family="Georgia,serif" font-size="16" fill="#d4af37">♠</text>
+    <defs>${pattern}</defs>
+    <rect x="1" y="1" width="98" height="138" rx="7" fill="${bg}" stroke="${ink}" stroke-width="1.5"/>
+    <rect x="7" y="7" width="86" height="126" rx="4" fill="none" stroke="${ink}" stroke-width="1"/>
+    <rect x="10" y="10" width="80" height="120" rx="3" fill="url(#${id})"/>
+    ${centre}
   </svg>`;
 }
 
@@ -1891,6 +2261,7 @@ function buildChipSVG(value){
     <circle cx="50" cy="50" r="34" fill="${color}" stroke="#fff" stroke-width="2" opacity="0.9"/>
     <circle cx="50" cy="50" r="28" fill="none" stroke="#fff" stroke-width="1" opacity="0.5"/>
     <text x="50" y="57" text-anchor="middle" font-family="Georgia,serif" font-size="20" font-weight="700" fill="#fff">${value}</text>
+    <ellipse cx="40" cy="32" rx="26" ry="16" fill="#fff" opacity="0.12"/>
   </svg>`;
 }
 
@@ -1945,7 +2316,7 @@ const Timing = {
   flip(){ return Math.round(DEAL_FLIGHT_MS * 1.5); },
   autoDealDelay(){ return AUTO_DEAL_DELAY_MS; },
   // Time for a just-dealt card to finish its flight.
-  landWait(){ return this.reduced() ? 0 : DEAL_FLIGHT_MS; },
+  landWait(){ return this.reduced() ? 0 : DEAL_FLIGHT_MS + 50; }, // + a frame or two: the flight starts on the next animation frame
   // Wait after starting the hole-card flip before the dealer acts, so the
   // flip always finishes first.
   flipWait(){ return this.reduced() ? 0 : this.flip() + 50; },
@@ -2025,8 +2396,136 @@ const Sound = {
   }
 };
 
+/* ---------------------------------------------------------------------------
+   LOOK — theme (felt colour family) and card-back design. Pure display.
+   --------------------------------------------------------------------------- */
+const THEME_COLOR = {green: '#0c3d24', blue: '#0b2346', burgundy: '#4a0f1c'};
+const Look = {
+  theme: 'green',
+  back: 'classic',
+  setTheme(t){
+    if (!THEME_COLOR[t]) t = 'green';
+    this.theme = t;
+    document.documentElement.dataset.theme = t;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', THEME_COLOR[t]);
+  },
+  setBack(b){
+    if (!CARD_BACKS[b]) b = 'classic';
+    this.back = b;
+    const svg = cardBackSVG(b);
+    document.querySelectorAll('.card-back-face').forEach(el => { el.innerHTML = svg; });
+    document.querySelectorAll('#backPicker .back-opt').forEach(o => o.setAttribute('aria-checked', String(o.dataset.back === b)));
+  }
+};
+
+/* "Shuffling..." when the cut card has been reached. */
+const Shuffle = {
+  duration(){ return Timing.reduced() ? 500 : 1300; },
+  async play(){
+    const el = document.getElementById('shuffleOverlay');
+    const ms = this.duration();
+    if (!el || ms <= 0) return;
+    el.classList.remove('hidden');
+    await sleep(ms);
+    el.classList.add('hidden');
+  }
+};
+
+/* Settle effects: chips slide from the dealer to a winning hand and are swept
+   from a losing hand to the dealer; a short glow + sparks on a player win.
+   Purely decorative (pointer-events:none layer), skipped in reduced motion. */
+const Fx = {
+  layer(){ return document.getElementById('fxLayer'); },
+  clear(){ const l = this.layer(); if (l) l.replaceChildren(); },
+  chipFor(bet){ let v = CHIP_VALUES[0]; CHIP_VALUES.forEach(c => { if (c <= bet) v = c; }); return v; },
+  settle(){
+    const layer = this.layer();
+    if (!layer || Timing.reduced()) return;
+    const d = document.getElementById('dealerCards').getBoundingClientRect();
+    const dx = d.left + d.width / 2, dy = d.top + d.height / 2;
+    let net = 0;
+    Game.hands.forEach(h => {
+      if (!h._dom || (h.result !== 'win' && h.result !== 'lose')) return;
+      const r = h._dom.g.getBoundingClientRect();
+      if (!r.width) return;
+      const hx = r.left + r.width / 2, hy = r.bottom - 8;
+      const win = h.result === 'win';
+      if (!Flow.isBotHand(h)) net += win ? 1 : -1;
+      const v = this.chipFor(h.bet);
+      for (let i = 0; i < 3; i++){
+        const c = document.createElement('div');
+        c.className = 'fx-chip chip3d';
+        c.style.setProperty('--edge', CHIP_EDGE[v][0]);
+        c.innerHTML = chipSVG(v);
+        const [x0, y0, x1, y1] = win ? [dx, dy, hx, hy] : [hx, hy, dx, dy];
+        c.style.left = x0 + 'px'; c.style.top = y0 + 'px';
+        layer.appendChild(c);
+        const a = c.animate([
+          {transform: 'translate(0,0) scale(.9)', opacity: 0},
+          {transform: 'translate(0,0) scale(1)', opacity: 1, offset: .12},
+          {transform: `translate(${x1 - x0}px,${y1 - y0 - i * 3}px) scale(1)`, opacity: 1, offset: .85},
+          {transform: `translate(${x1 - x0}px,${y1 - y0 - i * 3}px) scale(1)`, opacity: 0}
+        ], {duration: 700, delay: 250 + i * 80, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'both'});
+        a.onfinish = () => c.remove();
+      }
+    });
+    if (net > 0) this.celebrate();
+  },
+  celebrate(){
+    const layer = this.layer();
+    const banner = document.getElementById('resultBanner');
+    banner.classList.add('celebrate');
+    const r = banner.getBoundingClientRect();
+    if (!layer || !r.width) return;
+    for (let i = 0; i < 14; i++){
+      const s = document.createElement('div');
+      s.className = 'spark';
+      const ang = (i / 14) * Math.PI * 2, dist = 50 + Math.random() * 40;
+      s.style.left = (r.left + r.width / 2) + 'px';
+      s.style.top = (r.top + r.height / 2) + 'px';
+      s.style.setProperty('--dx', (Math.cos(ang) * dist * 1.6).toFixed(0) + 'px');
+      s.style.setProperty('--dy', (Math.sin(ang) * dist).toFixed(0) + 'px');
+      s.style.animationDelay = (Math.random() * 120).toFixed(0) + 'ms';
+      layer.appendChild(s);
+      setTimeout(() => s.remove(), 1200);
+    }
+  },
+  // A dropped chip visibly falls from the pointer onto its betting circle.
+  chipLand(seat, x, y){
+    if (Timing.reduced()) return;
+    const el = document.getElementById('seatChips' + seat);
+    const chip = el && el.lastElementChild;
+    if (!chip) return;
+    const r = chip.getBoundingClientRect();
+    const base = chip.style.transform;
+    const ox = x - (r.left + r.width / 2), oy = y - (r.top + r.height / 2);
+    chip.animate([
+      {transform: `translate(${ox}px,${oy}px) ${base} scale(1.35)`, offset: 0},
+      {transform: `${base} scale(1.05)`, offset: .7},
+      {transform: `${base} scale(.96)`, offset: .85},
+      {transform: `${base} scale(1)`}
+    ], {duration: 260, easing: 'ease-in'});
+  }
+};
+
+/* Modals: fade/scale out before hiding (CSS .closing), fade in on open. */
+const Modal = {
+  open(el){ clearTimeout(el._closeT); el.classList.remove('closing'); el.classList.remove('hidden'); },
+  close(el){
+    if (!el || el.classList.contains('hidden')) return;
+    if (Timing.reduced()){ el.classList.add('hidden'); return; }
+    el.classList.add('closing');
+    clearTimeout(el._closeT);
+    el._closeT = setTimeout(() => { el.classList.remove('closing'); el.classList.add('hidden'); }, 180);
+  }
+};
+
 /* ---------- Rendering ---------- */
 const Render = {
+  // Cards currently flying; allLanded() resolves once every one has landed.
+  _flights: new Set(),
+  allLanded(){ return Promise.all([...this._flights]); },
   // Builds a card in its FINAL resting position/rotation. Each physical
   // card object is drawn exactly once from the shoe, so it's safe to stash
   // small per-card animation state directly on it:
@@ -2079,7 +2578,11 @@ const Render = {
       } else {
         slot.style.transform = `rotate(${card._restRot}deg)`;
         slot.style.opacity = '0';
-        requestAnimationFrame(() => this.dealCardArc(slot, dealIndex, card._restRot));
+        let landed;
+        const flight = new Promise(r => { landed = r; });
+        this._flights.add(flight);
+        flight.then(() => this._flights.delete(flight));
+        requestAnimationFrame(() => this.dealCardArc(slot, dealIndex, card._restRot, landed));
       }
     }
     return slot;
@@ -2094,9 +2597,18 @@ const Render = {
   // the whole game reads as one consistent, human-paced rhythm rather than
   // some moments fast and others slow. The landing sound fires exactly
   // when the arc finishes, not when it starts.
-  dealCardArc(el, dealIndex, restRot){
-    const fromX = 128 - dealIndex * 5;
-    const fromY = -118 - dealIndex * 3;
+  dealCardArc(el, dealIndex, restRot, onLand){
+    // Fly out of the shoe drawn on the felt (falls back to "top right").
+    let fromX = 128 - dealIndex * 5;
+    let fromY = -118 - dealIndex * 3;
+    const shoe = document.getElementById('shoeBox');
+    if (shoe && shoe.offsetParent){
+      const sr = shoe.getBoundingClientRect(), r = el.getBoundingClientRect();
+      if (sr.width && r.width){
+        fromX = sr.left + sr.width / 2 - (r.left + r.width / 2);
+        fromY = sr.top + sr.height / 2 - (r.top + r.height / 2);
+      }
+    }
     const fromRot = 22 + dealIndex * 5;
     const ctrlX = fromX * 0.45;          // bezier control point, pulled well
     const ctrlY = fromY * 0.55 - 50;     // above the straight line for a visible swoop
@@ -2104,6 +2616,7 @@ const Render = {
     const start = performance.now();
     // Own compositor layer only while flying, so moving it never repaints the felt.
     el.style.willChange = 'transform, opacity';
+    el.classList.add('in-flight');
     function frame(now){
       const t = Math.min(1, (now - start) / duration);
       const e = dealEase(t);
@@ -2111,11 +2624,11 @@ const Render = {
       const x = it*it*fromX + 2*it*e*ctrlX + e*e*0;
       const y = it*it*fromY + 2*it*e*ctrlY + e*e*0;
       const rot = fromRot + (restRot - fromRot) * e;
-      const scale = 0.72 + 0.28 * e;
+      const scale = 0.62 + 0.38 * e;
       el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) rotate(${rot.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
       el.style.opacity = String(Math.min(1, t / 0.35));
       if (t < 1) requestAnimationFrame(frame);
-      else { el.style.transform = `rotate(${restRot}deg)`; el.style.willChange = ''; Sound.playCardLand(); }
+      else { el.style.transform = `rotate(${restRot}deg)`; el.style.willChange = ''; el.classList.remove('in-flight'); Sound.playCardLand(); if (onLand) onLand(); }
     }
     requestAnimationFrame(frame);
   },
@@ -2171,6 +2684,7 @@ const Render = {
     }
     const {g, tag, cards: cardsEl, total: totalEl} = h._dom;
     g.classList.toggle('is-active', idx === Game.activeHandIndex && Game.phase === 'player-turn');
+    g.classList.toggle('is-bot', h.botNumber != null);
     if (Game.hands.length > 1){
       // "Bot N" for a bot's own hand (numbered by bot seat order, not
       // array position, so it stays stable across that bot's own
@@ -2274,8 +2788,9 @@ const Render = {
         chipsEl.innerHTML = '';
         Game.seatChips[seat].forEach((v, i) => {
           const c = document.createElement('div');
-          c.className = 'chip-stack-el seat-chip-stack-el';
+          c.className = 'chip-stack-el seat-chip-stack-el chip3d';
           c.style.transform = `translate(-50%, calc(-50% - ${i * 4}px))`;
+          c.style.setProperty('--edge', CHIP_EDGE[v][0]);
           c.innerHTML = chipSVG(v);
           chipsEl.appendChild(c);
         });
@@ -2283,7 +2798,24 @@ const Render = {
 
       totalEl.textContent = state === 'player' ? ('$' + amt) : (state === 'bot' ? 'BOT' : 'Empty');
       clearBtn.classList.toggle('hidden', amt === 0);
+      const plate = document.getElementById('seatPlate' + seat);
+      if (plate){
+        plate.classList.toggle('state-player', state === 'player');
+        plate.classList.toggle('state-bot', state === 'bot');
+        const label = state === 'player' ? 'Player' : (state === 'bot' ? 'Bot' : 'Empty');
+        const st = document.getElementById('seatState' + seat);
+        if (st.textContent !== label) st.textContent = label;
+      }
     }
+  },
+  // The printed table text and the rules line follow the current rules.
+  renderLettering(){
+    const dr = document.getElementById('letterDealerRule');
+    if (dr) dr.textContent = Rules.h17 ? 'DEALER HITS SOFT 17' : 'DEALER MUST STAND ON ALL 17s';
+    const line = `${Rules.decks}-DECK · ${Rules.h17?'H17':'S17'} · ${Rules.das?'DAS':'NO DAS'} · ${Rules.surrender?'LATE SURRENDER':'NO SURRENDER'}`;
+    document.querySelector('.brand small').textContent = line;
+    const home = document.getElementById('homeRulesLine');
+    if (home) home.textContent = line;
   },
   renderChipRack(){
     const rack = document.getElementById('chipRack');
@@ -2292,6 +2824,8 @@ const Render = {
       const btn = document.createElement('button');
       btn.className = 'chip-btn';
       btn.innerHTML = chipSVG(v);
+      btn.style.setProperty('--edge', CHIP_EDGE[v][0]);
+      btn.style.setProperty('--edge2', CHIP_EDGE[v][1]);
       btn.title = 'Drag onto a seat to bet $' + v;
       btn.addEventListener('pointerdown', (e) => ChipDrag.startFromRack(v, e));
       rack.appendChild(btn);
@@ -2481,6 +3015,12 @@ const Flow = {
     if (Game.phase !== 'betting' || !Game.hasAnyConfiguredSeat()) return;
     if (Game.bankroll < this.committedBets()){ Notice.show('Not enough chips'); return; }
     Advisor.close();
+    if (Game.shoe.needsShuffle){
+      Game.phase = 'dealing'; // blocks a second Deal while the shuffle plays
+      const ep = Game.epoch;
+      await Shuffle.play();
+      if (ep !== Game.epoch) return;
+    }
     Game.reshuffleIfNeeded();
     Engine.clearMemo(); // EV memo is keyed by shoe composition — last round's entries never recur
     Game.phase = 'dealing';
@@ -2498,6 +3038,7 @@ const Flow = {
       .sort((a, b) => a.seat - b.seat);
     const totalBet = Game.playerSeats.reduce((s, seat) => s + Game.seatBetAmount(seat), 0);
     AutoDeal.remember();
+    Fx.clear();
     Game.bankroll -= totalBet;
     Game.dealerCards = [];
     Game.dealerHoleRevealed = false;
@@ -2747,7 +3288,9 @@ const Flow = {
       // the air — see below), and executes once both are done — so a slow
       // computation never freezes the table, and a fast one still reads
       // as a followable beat.
-      const pause = sleep(Timing.botPause());
+      // Never act before the previous card has actually landed, even when a
+      // slow frame stretched its flight past the pause.
+      const pause = Promise.all([sleep(Timing.botPause()), Render.allLanded()]);
       const data = await (prefetched || Advisor.compute());
       prefetched = null;
       await pause;
@@ -2887,6 +3430,7 @@ const Flow = {
   },
   finishRound(){
     Game.phase = 'betting';
+    Fx.settle();
     // Every deduction is guarded above, so this should never trigger — it
     // exists to make any future regression loud instead of silent.
     if (Game.bankroll < 0){
@@ -2926,6 +3470,8 @@ const Flow = {
     Game.epoch++;
     ChipDrag.cancel(); // no-op if nothing was mid-drag
     Advisor.close();
+    Fx.clear();
+    document.getElementById('shuffleOverlay').classList.add('hidden');
     document.getElementById('settingsModal').classList.add('hidden');
     document.getElementById('statsModal').classList.add('hidden');
     OutOfChips.hide();
@@ -3171,7 +3717,7 @@ const ChipDrag = {
     const seat = this.seatAt(e.clientX, e.clientY);
     const value = this.active.value;
     this.cancel(); // always reset drag UI first, THEN commit — no re-entrancy window
-    if (seat !== null) TableSeats.dropChip(seat, value);
+    if (seat !== null && TableSeats.dropChip(seat, value)) Fx.chipLand(seat, e.clientX, e.clientY);
   },
   cancel(){
     this.active = null;
@@ -3280,6 +3826,10 @@ const CountTraining = {
   // display-only resolve instead of Flow.settle() (which is coupled to
   // bets/Stats/Auto Deal that don't apply here).
   async playHand(epoch){
+    if (Game.shoe.needsShuffle){
+      await Shuffle.play();
+      if (epoch !== Game.epoch) return;
+    }
     Game.reshuffleIfNeeded();
     Game.dealerCards = [];
     Game.dealerHoleRevealed = false;
@@ -3678,6 +4228,10 @@ const UI = {
   init(){
     // The hole-card flip transition is scaled from DEAL_FLIGHT_MS too.
     document.documentElement.style.setProperty('--flip-ms', Timing.flip() + 'ms');
+    Look.setTheme(Look.theme);
+    Render.renderLettering();
+    UI.buildHomeFan();
+    UI.buildBackPicker();
     Engine.init();
     Render.renderChipRack();
     ChipDrag.init();
@@ -3784,7 +4338,9 @@ const UI = {
       document.getElementById('optPen').value = Rules.penetration;
       document.getElementById('optPenVal').textContent = Rules.penetration;
       document.getElementById('optBankroll').value = Rules.startBankroll;
-      settingsModal.classList.remove('hidden');
+      document.getElementById('optTheme').value = Look.theme;
+      Look.setBack(Look.back);
+      Modal.open(settingsModal);
       // The self-test only runs here (in the worker), never during first
       // load or dealing. Its rules are fixed, so once per session is enough.
       if (!runSelfTest.done) runSelfTest();
@@ -3803,7 +4359,16 @@ const UI = {
     document.getElementById('optPen').addEventListener('input', (e) => {
       document.getElementById('optPenVal').textContent = e.target.value;
     });
-    document.getElementById('settingsCloseBtn').addEventListener('click', () => settingsModal.classList.add('hidden'));
+    document.getElementById('settingsCloseBtn').addEventListener('click', () => Modal.close(settingsModal));
+    document.querySelectorAll('.seg-tab').forEach(tab => tab.addEventListener('click', () => {
+      document.querySelectorAll('.seg-tab').forEach(t => {
+        const on = t === tab;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', String(on));
+        document.getElementById(t.dataset.tab).classList.toggle('hidden', !on);
+      });
+    }));
+    document.getElementById('optTheme').addEventListener('change', (e) => Look.setTheme(e.target.value));
     document.getElementById('settingsApplyBtn').addEventListener('click', () => {
       Rules.decks = Number(document.getElementById('optDecks').value);
       Rules.h17 = document.getElementById('optH17').checked;
@@ -3812,8 +4377,7 @@ const UI = {
       Rules.hitSplitAces = document.getElementById('optHitSplitAces').checked;
       Rules.penetration = Number(document.getElementById('optPen').value);
       Rules.startBankroll = Number(document.getElementById('optBankroll').value);
-      document.querySelector('.brand small').textContent =
-        `${Rules.decks}-DECK · ${Rules.h17?'H17':'S17'} · ${Rules.das?'DAS':'NO DAS'} · ${Rules.surrender?'LATE SURRENDER':'NO SURRENDER'}`;
+      Render.renderLettering();
       Game.shoe = new Shoe(Rules);
       Game.shoe.shuffle();
       Game.bankroll = Rules.startBankroll;
@@ -3821,7 +4385,8 @@ const UI = {
       TableSeats.resetAll();
       Game.dealerCards = [];
       Engine.clearMemo();
-      settingsModal.classList.add('hidden');
+      Fx.clear();
+      Modal.close(settingsModal);
       Render.clearResult();
       Render.renderAll();
       Engine.warmStrategy();
@@ -3841,13 +4406,44 @@ const UI = {
         <div><b>${Stats.netUnits>=0?'+':''}$${Stats.netUnits.toFixed(0)}</b>Net</div>
         <div style="grid-column:1/-1;"><b>${edge.toFixed(2)}%</b>Realized house edge</div>
       `;
-      statsModal.classList.remove('hidden');
+      Modal.open(statsModal);
     });
-    document.getElementById('statsCloseBtn').addEventListener('click', () => statsModal.classList.add('hidden'));
+    document.getElementById('statsCloseBtn').addEventListener('click', () => Modal.close(statsModal));
     document.getElementById('statsResetBtn').addEventListener('click', () => { Stats.reset(); document.getElementById('statsBtn').click(); });
 
     Game.init();
     Render.renderAll();
+  },
+  // Home screen: a slow-swaying fan of cards behind the title.
+  buildHomeFan(){
+    const fan = document.getElementById('homeFan');
+    if (!fan || fan.childElementCount) return;
+    const cards = [['back'], ['A','S'], ['K','H'], ['Q','D'], ['back']];
+    cards.forEach(([rank, suit], i) => {
+      const c = document.createElement('div');
+      c.className = 'fan-card' + (rank === 'back' ? '' : ' face');
+      c.style.setProperty('--r', (-30 + i * 15) + 'deg');
+      c.style.setProperty('--d', (-i * 1.3) + 's');
+      c.innerHTML = rank === 'back' ? cardBackSVG() : cardFaceSVG(rank, suit);
+      fan.appendChild(c);
+    });
+  },
+  buildBackPicker(){
+    const picker = document.getElementById('backPicker');
+    if (!picker) return;
+    Object.entries(CARD_BACKS).forEach(([key, d]) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'back-opt';
+      b.dataset.back = key;
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-label', d.label);
+      b.title = d.label;
+      b.setAttribute('aria-checked', String(key === Look.back));
+      b.innerHTML = cardBackSVG(key);
+      b.addEventListener('click', () => Look.setBack(key));
+      picker.appendChild(b);
+    });
   }
 };
 
